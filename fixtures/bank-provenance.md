@@ -21,3 +21,8 @@ Explanations are paraphrased/condensed from the source solutions, not reproduced
 rating); `topic`/`subtopic` follow the `###TOPIC###` breadcrumbs present in the QA source text
 where available, or a reasonable label otherwise. One row (`Functions and Graphs` TITA) leaves
 `subtopic` and `source` blank to exercise BANK's optional-column handling.
+
+The two Written Test MCQ answers were rechecked against 2IIM's live CAT 2018 Slot 1 DILR
+answer page on 2026-09-19: question 1 is `D` (Both 1 and 2) and question 2 is `A` (Bala scored
+the same as Jatin in DI). This corrects an earlier fixture-only A/D inversion; the checked source
+archive's `answer-key.csv` already contains the right letters.

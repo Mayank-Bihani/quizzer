@@ -460,8 +460,17 @@ function Runner({
                 <span aria-hidden="true">→</span>
               </button>
               <p className="qact__note">
-                Scores <span className="num">0</span>. You may revisit it until
-                this set closes.
+                {unit.questions.length > 1 ? (
+                  <>
+                    Scores <span className="num">0</span>. You may revisit it
+                    until this set closes.
+                  </>
+                ) : (
+                  <>
+                    Scores <span className="num">0</span>. This question
+                    closes as soon as you skip it, so it can't be revisited.
+                  </>
+                )}
               </p>
             </div>
             <button

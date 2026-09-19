@@ -46,7 +46,7 @@ crons = [
 [vars]
 TELEGRAM_CHAT_ID = "-5359398355"
 TELEGRAM_ALERT_CHAT_ID = "-5410370989"
-TELEGRAM_ENABLED = "false"
+TELEGRAM_ENABLED = "true"
 EMAIL_ALERT_ADDRESS = ""    # the project owner's personal address — MODULES.md §6
 
 # Failure-alert email — MODULES.md §6. V1 uses this Cloudflare Email Routing binding for the

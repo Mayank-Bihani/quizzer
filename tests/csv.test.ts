@@ -376,6 +376,19 @@ describe("validateImageReferences", () => {
 })
 
 describe("parseBankCsv — the permanent fixture", () => {
+  it("keeps the verified CAT 2018 Written Test answers", () => {
+    const result = parseBankCsv(bankCsvFixture)
+    const mustBeTrue = result.questions.find((question) =>
+      question.bodyMd.startsWith("Which of the following statements MUST be true?")
+    )
+    const mustBeFalse = result.questions.find(
+      (question) => question.bodyMd === "Which of the following statements MUST be FALSE?"
+    )
+
+    expect(mustBeTrue?.correctOption).toBe("D")
+    expect(mustBeFalse?.correctOption).toBe("A")
+  })
+
   it("parses fixtures/bank.csv with no errors and the expected shape", () => {
     const result = parseBankCsv(bankCsvFixture)
 
