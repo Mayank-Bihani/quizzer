@@ -1583,7 +1583,7 @@ function UnitPreview({ unit }: { unit: PickUnit }) {
                 }[letter];
                 return (
                   <li key={letter}>
-                    {letter}. {value}
+                    {letter}. <MathText text={value ?? ""} />
                     {question.correctOption === letter ? " · correct" : ""}
                   </li>
                 );
