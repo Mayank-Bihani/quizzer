@@ -7,25 +7,35 @@ import { DEFAULT_PAGE_LIMIT, MAX_GRADED_QUESTION_COUNT, MAX_PAGE_LIMIT, MAX_TOPI
 import type { Difficulty, QuizStatus, QuizType, UnitKind } from "../core/contracts"
 import type { ListQuizzesResponse, UpdateQuizParamsRequest } from "../core/api"
 import { listQuizzesPage } from "../db/quizzes"
-import {
-  cancel,
-  createDraft,
-  lockQuiz,
-  patchSettings,
-  reshuffleDraft,
-  type CreateInput,
-  type CreationDeps,
-} from "../services/quiz-creation"
+import { quizIsInScope } from "../db/quizzes"
+import { createBankContract } from "../db/bank"
+import { cancel, createDraft, lockQuiz, patchSettings, reshuffleDraft, type CreateInput, type CreationDeps } from "../services/quiz-creation"
 import type { ManualDrawFailureReason } from "../core/selection"
-import { currentUser, requireRole } from "../middleware/auth"
+import { currentAdminScope, currentUser, requireAdminScope } from "../middleware/auth"
 
 type Env = { Bindings: Bindings; Variables: Variables }
 
 const quizzes = new Hono<Env>()
-quizzes.use("*", requireRole("admin"))
+quizzes.use("*", requireAdminScope)
 
 function creationDeps(c: Context<Env>): CreationDeps {
-  return { db: c.env.DB, bank: c.get("bank"), now: () => Date.now(), random: () => Math.random() }
+  const scope = currentAdminScope(c)
+  return {
+    db: c.env.DB,
+    bank: createBankContract(c.env.DB, scope),
+    examId: scope.examId,
+    now: () => Date.now(),
+    random: () => Math.random(),
+  }
+}
+
+function canManageType(c: Context<Env>, type: QuizType): boolean {
+  const subjects = currentAdminScope(c).subjects
+  return subjects.includes("*") || subjects.includes(type)
+}
+
+async function canManageQuiz(c: Context<Env>, id: string): Promise<boolean> {
+  return quizIsInScope(c.env.DB, id, currentAdminScope(c))
 }
 
 function parsePaginationParam(raw: string | undefined, fallback: number): number | "invalid" {
@@ -88,8 +98,13 @@ quizzes.get("/", async (c) => {
     return c.json({ message: "Invalid status filter" }, 400)
   }
 
-  const { items, total } = await listQuizzesPage(c.env.DB, { status: status as QuizStatus | undefined }, limitRaw, offsetRaw)
-  const body: ListQuizzesResponse = { items, total, limit: limitRaw, offset: offsetRaw }
+  const { items, total } = await listQuizzesPage(c.env.DB, { status: status as QuizStatus | undefined }, limitRaw, offsetRaw, currentAdminScope(c))
+  const body: ListQuizzesResponse = {
+    items,
+    total,
+    limit: limitRaw,
+    offset: offsetRaw,
+  }
   return c.json(body, 200)
 })
 
@@ -102,19 +117,7 @@ quizzes.post("/", async (c) => {
   }
   if (typeof body !== "object" || body === null || Array.isArray(body)) return c.json({ message: "Invalid request body" }, 400)
   const b = body as Record<string, unknown>
-  const allowedFields = [
-    "title",
-    "scheduledAt",
-    "type",
-    "difficultyMix",
-    "count",
-    "setCount",
-    "standaloneCount",
-    "standaloneDifficultyMix",
-    "topics",
-    "mode",
-    "questionIds",
-  ]
+  const allowedFields = ["title", "scheduledAt", "type", "difficultyMix", "count", "setCount", "standaloneCount", "standaloneDifficultyMix", "topics", "mode", "questionIds"]
   if (Object.keys(b).some((k) => !allowedFields.includes(k))) return c.json({ message: "Unknown field" }, 400)
 
   if (typeof b.title !== "string" || b.title.trim().length === 0) return c.json({ message: "Invalid title" }, 400)
@@ -122,27 +125,16 @@ quizzes.post("/", async (c) => {
     return c.json({ message: "Invalid scheduledAt" }, 400)
   }
   if (typeof b.type !== "string" || !VALID_TYPES.includes(b.type as QuizType)) return c.json({ message: "Invalid type" }, 400)
+  if (!canManageType(c, b.type as QuizType)) return c.json({ message: "Insufficient permissions" }, 403)
   if (b.mode !== undefined && b.mode !== "auto" && b.mode !== "manual") return c.json({ message: "Invalid mode" }, 400)
   const mode = (b.mode as "auto" | "manual" | undefined) ?? "auto"
 
   let input: CreateInput
   if (mode === "manual") {
-    if (
-      b.difficultyMix !== undefined ||
-      b.count !== undefined ||
-      b.setCount !== undefined ||
-      b.standaloneCount !== undefined ||
-      b.standaloneDifficultyMix !== undefined ||
-      b.topics !== undefined
-    ) {
+    if (b.difficultyMix !== undefined || b.count !== undefined || b.setCount !== undefined || b.standaloneCount !== undefined || b.standaloneDifficultyMix !== undefined || b.topics !== undefined) {
       return c.json({ message: "Draw-request fields are not accepted with mode: manual" }, 400)
     }
-    if (
-      !Array.isArray(b.questionIds) ||
-      b.questionIds.length === 0 ||
-      b.questionIds.length > MAX_GRADED_QUESTION_COUNT ||
-      !b.questionIds.every((v) => typeof v === "string")
-    ) {
+    if (!Array.isArray(b.questionIds) || b.questionIds.length === 0 || b.questionIds.length > MAX_GRADED_QUESTION_COUNT || !b.questionIds.every((v) => typeof v === "string")) {
       return c.json({ message: "Invalid questionIds" }, 400)
     }
     input = {
@@ -156,7 +148,12 @@ quizzes.post("/", async (c) => {
     return c.json({ message: "questionIds is only accepted with mode: manual" }, 400)
   } else if (b.type === "quant") {
     if (b.setCount !== undefined || b.standaloneCount !== undefined || b.standaloneDifficultyMix !== undefined) {
-      return c.json({ message: "setCount/standaloneCount/standaloneDifficultyMix are only accepted for type verbal/lr" }, 400)
+      return c.json(
+        {
+          message: "setCount/standaloneCount/standaloneDifficultyMix are only accepted for type verbal/lr",
+        },
+        400,
+      )
     }
     if (!isValidCount(b.count, 1)) return c.json({ message: "Invalid count" }, 400)
     const difficultyMix = parseDifficultyMix(b.difficultyMix)
@@ -166,19 +163,43 @@ quizzes.post("/", async (c) => {
     if (mixSum(difficultyMix) > b.count) return c.json({ message: "difficultyMix must not exceed count" }, 400)
     const topics = parseTopics(b.topics)
     if (topics === "invalid") return c.json({ message: "Invalid topics" }, 400)
-    input = { mode: "auto", title: b.title.trim(), scheduledAt: b.scheduledAt, type: "quant", count: b.count, difficultyMix, topics }
+    input = {
+      mode: "auto",
+      title: b.title.trim(),
+      scheduledAt: b.scheduledAt,
+      type: "quant",
+      count: b.count,
+      difficultyMix,
+      topics,
+    }
   } else if (b.type === "lr") {
     if (b.topics !== undefined) return c.json({ message: "topics is only accepted for type quant" }, 400)
     if (b.count !== undefined || b.difficultyMix !== undefined || b.standaloneCount !== undefined || b.standaloneDifficultyMix !== undefined) {
-      return c.json({ message: "lr accepts only setCount — it is always whole LRDI sets, never standalone questions" }, 400)
+      return c.json(
+        {
+          message: "lr accepts only setCount — it is always whole LRDI sets, never standalone questions",
+        },
+        400,
+      )
     }
     // lr is always fully grouped: "1" means 1 whole LRDI set, never 1 question (the bug this fixes).
     if (!isValidCount(b.setCount, 1)) return c.json({ message: "Invalid setCount" }, 400)
-    input = { mode: "auto", title: b.title.trim(), scheduledAt: b.scheduledAt, type: "lr", setCount: b.setCount }
+    input = {
+      mode: "auto",
+      title: b.title.trim(),
+      scheduledAt: b.scheduledAt,
+      type: "lr",
+      setCount: b.setCount,
+    }
   } else if (b.type === "verbal") {
     if (b.topics !== undefined) return c.json({ message: "topics is only accepted for type quant" }, 400)
     if (b.count !== undefined || b.difficultyMix !== undefined) {
-      return c.json({ message: "verbal uses setCount (RC passages) + standaloneCount/standaloneDifficultyMix (VA questions), not count/difficultyMix" }, 400)
+      return c.json(
+        {
+          message: "verbal uses setCount (RC passages) + standaloneCount/standaloneDifficultyMix (VA questions), not count/difficultyMix",
+        },
+        400,
+      )
     }
     // setCount is RC passages, standaloneCount is standalone VA questions — independent asks, so
     // "1" for one and "0" for the other means exactly that, never a substitution of one for the
@@ -206,7 +227,12 @@ quizzes.post("/", async (c) => {
 
   const result = await createDraft(creationDeps(c), currentUser(c).id, input)
   if (result.kind === "pool_exhausted") {
-    return c.json({ message: "No exact whole-unit composition is available for this request" }, 409)
+    return c.json(
+      {
+        message: "No exact whole-unit composition is available for this request",
+      },
+      409,
+    )
   }
   if (result.kind === "invalid_selection") {
     return c.json({ message: INVALID_SELECTION_MESSAGES[result.reason] }, 400)
@@ -215,11 +241,17 @@ quizzes.post("/", async (c) => {
 })
 
 quizzes.post("/:id/reshuffle", async (c) => {
+  if (!(await canManageQuiz(c, c.req.param("id")))) return c.json({ message: "Quiz not found" }, 404)
   const result = await reshuffleDraft(creationDeps(c), c.req.param("id"))
   if (result.kind === "not_found") return c.json({ message: "Quiz not found" }, 404)
   if (result.kind === "conflict") return c.json({ message: "Quiz is already locked" }, 409)
   if (result.kind === "pool_exhausted") {
-    return c.json({ message: "No exact whole-unit composition is available for this request" }, 409)
+    return c.json(
+      {
+        message: "No exact whole-unit composition is available for this request",
+      },
+      409,
+    )
   }
   if (result.kind === "manual_locked") {
     return c.json({ message: "Manual drafts cannot be reshuffled" }, 409)
@@ -231,17 +263,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
-const PATCH_ALLOWED_FIELDS = [
-  "title",
-  "scheduledAt",
-  "joinWindowSec",
-  "timingPolicy",
-  "unitTimeLimits",
-  "slackSec",
-  "marksCorrect",
-  "marksWrong",
-  "seatCap",
-]
+const PATCH_ALLOWED_FIELDS = ["title", "scheduledAt", "joinWindowSec", "timingPolicy", "unitTimeLimits", "slackSec", "marksCorrect", "marksWrong", "seatCap"]
 
 function validatePatchBody(body: unknown): string | null {
   if (!isPlainObject(body)) return "Invalid request body"
@@ -279,6 +301,7 @@ function validatePatchBody(body: unknown): string | null {
 }
 
 quizzes.patch("/:id", async (c) => {
+  if (!(await canManageQuiz(c, c.req.param("id")))) return c.json({ message: "Quiz not found" }, 404)
   let body: unknown
   try {
     body = await c.req.json()
@@ -296,6 +319,7 @@ quizzes.patch("/:id", async (c) => {
 })
 
 quizzes.post("/:id/lock", async (c) => {
+  if (!(await canManageQuiz(c, c.req.param("id")))) return c.json({ message: "Quiz not found" }, 404)
   const result = await lockQuiz(creationDeps(c), c.req.param("id"))
   if (result.kind === "not_found") return c.json({ message: "Quiz not found" }, 404)
   if (result.kind === "conflict") return c.json({ message: "Quiz is already locked" }, 409)
@@ -304,6 +328,7 @@ quizzes.post("/:id/lock", async (c) => {
 })
 
 quizzes.post("/:id/cancel", async (c) => {
+  if (!(await canManageQuiz(c, c.req.param("id")))) return c.json({ message: "Quiz not found" }, 404)
   const result = await cancel(creationDeps(c), c.req.param("id"))
   if (result.kind === "not_found") return c.json({ message: "Quiz not found" }, 404)
   if (result.kind === "conflict") return c.json({ message: "Quiz cannot be cancelled from its current status" }, 409)

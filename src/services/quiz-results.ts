@@ -3,16 +3,7 @@
 // content fetch — QUIZZING.md §6-7; CONTRACTS.md §5.
 
 import type { BankContract, CloseResult } from "../core/contracts"
-import type {
-  AdminReportResponse,
-  HistoryEntry,
-  HistoryResponse,
-  LeaderboardResponse,
-  McqDistribution,
-  QuestionReviewRow,
-  ReviewResponse,
-  UnitReviewTiming,
-} from "../core/api"
+import type { AdminReportResponse, HistoryEntry, HistoryResponse, LeaderboardResponse, McqDistribution, QuestionReviewRow, ReviewResponse, UnitReviewTiming } from "../core/api"
 import { selectTopAndOwn } from "../core/leaderboard"
 import {
   closeQuizTransaction,
@@ -39,7 +30,13 @@ import { getCachedBoard, putCachedBoard } from "./cache"
 // body (calling claimAndSend) is composed in src/services/scheduler.ts/src/index.ts.
 export type OnQuizClosed = (quizId: string, result: CloseResult) => Promise<void>
 
-export type ResultsDeps = { db: D1Database; kv: KVNamespace; bank: BankContract; now: () => number; onQuizClosed?: OnQuizClosed }
+export type ResultsDeps = {
+  db: D1Database
+  kv: KVNamespace
+  bank: BankContract
+  now: () => number
+  onQuizClosed?: OnQuizClosed
+}
 
 async function attemptClose(db: D1Database, kv: KVNamespace, quizId: string, now: number, onQuizClosed?: OnQuizClosed): Promise<CloseOutcome> {
   const outcome = await closeQuizTransaction(db, quizId, now)
@@ -103,7 +100,15 @@ export async function getLeaderboard(deps: ResultsDeps, quizId: string, userId: 
   }
 
   const { rows, truncated } = selectTopAndOwn(board.ranked, userId)
-  return { kind: "ok", response: { participantCount: board.participantCount, boardComputedAt: board.boardComputedAt, truncated, rows } }
+  return {
+    kind: "ok",
+    response: {
+      participantCount: board.participantCount,
+      boardComputedAt: board.boardComputedAt,
+      truncated,
+      rows,
+    },
+  }
 }
 
 // ============================================================================
@@ -152,7 +157,12 @@ export async function getReview(deps: ResultsDeps, quizId: string, userId: strin
       let outcome: QuestionReviewRow["outcome"]
       let yourAnswer: QuestionReviewRow["yourAnswer"] = null
       if (answer) {
-        yourAnswer = { chosenOption: answer.chosenOption, numericValue: answer.numericValue, isCorrect: answer.isCorrect, marks: answer.marks }
+        yourAnswer = {
+          chosenOption: answer.chosenOption,
+          numericValue: answer.numericValue,
+          isCorrect: answer.isCorrect,
+          marks: answer.marks,
+        }
         outcome = answer.status === "answered" ? (answer.isCorrect ? "correct" : "wrong") : answer.status
       } else {
         outcome = reachedUnitPositions.has(unit.unitPosition) ? "unanswered" : "not_reached"
@@ -211,8 +221,8 @@ export async function getReview(deps: ResultsDeps, quizId: string, userId: strin
 // History — AC-15
 // ============================================================================
 
-export async function getHistory(deps: ResultsDeps, userId: string, limit: number, offset: number): Promise<HistoryResponse> {
-  const { items, total } = await getHistoryPage(deps.db, userId, limit, offset)
+export async function getHistory(deps: ResultsDeps, userId: string, limit: number, offset: number, examId?: string): Promise<HistoryResponse> {
+  const { items, total } = await getHistoryPage(deps.db, userId, limit, offset, examId)
   const entries: HistoryEntry[] = items.map((r) => ({
     quizId: r.quizId,
     quizNumber: r.quizNumber,
@@ -250,7 +260,12 @@ export async function getReport(deps: ResultsDeps, quizId: string, limit: number
     kind: "ok",
     response: {
       quizId,
-      participants: { items: participants.items, total: participants.total, limit, offset },
+      participants: {
+        items: participants.items,
+        total: participants.total,
+        limit,
+        offset,
+      },
       questions,
       units,
     },

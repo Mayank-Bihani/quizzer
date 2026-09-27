@@ -7,6 +7,7 @@ import {
 } from "react-router-dom";
 import type {
   AdminReportParticipantRow,
+  AdminUserSummary,
   CreateQuizDraftRequest,
   CreateQuizDraftResponse,
   QuizAdminSummary,
@@ -17,7 +18,7 @@ import type {
   QuestionFull,
   QuizStatus,
   QuizType,
-  Role,
+  ExamId,
   TimingPolicy,
   UnitKind,
 } from "../../../../src/core/contracts";
@@ -49,22 +50,18 @@ import {
   type PickUnit,
 } from "./builder-state";
 import { TemplatesPanel } from "./TemplatesPanel";
+import { EXAMS } from "../../exams/exam-context";
 
 export function AdminHomePage() {
   const { user } = useAuth();
   const resource = useResource(
-    () =>
-      Promise.all([
-        api.questions({ limit: 1 }),
-        fetchAllQuizzes(),
-        api.users(),
-      ]),
+    () => Promise.all([api.questions({ limit: 1 }), fetchAllQuizzes()]),
     [],
   );
   if (resource.loading) return <LoadingCard />;
   if (resource.error || !resource.data)
     return <ErrorState error={resource.error} retry={resource.reload} />;
-  const [questions, quizzes, users] = resource.data;
+  const [questions, quizzes] = resource.data;
   const statusCount = (status: QuizStatus) =>
     quizzes.filter((quiz) => quiz.status === status).length;
   return (
@@ -101,16 +98,6 @@ export function AdminHomePage() {
             <span className="num">{statusCount("ended")}</span> ended quizzes
           </span>
           <span className="tiny">Open a completed report</span>
-        </Link>
-        <Link className="card panel--link dashcard" to="/admin/users">
-          <span className="eyebrow">Admins</span>
-          <span className="dashcard__stat">
-            <span className="num">
-              {users.users.filter((member) => member.role !== "student").length}
-            </span>{" "}
-            elevated accounts
-          </span>
-          <span className="tiny">Role controls are superadmin-only</span>
         </Link>
       </div>
     </>
@@ -267,9 +254,7 @@ export function BankPage() {
                       ) : null}
                     </td>
                     <td>
-                      <span
-                        className={`badge sq b-sec b-${question.type}`}
-                      >
+                      <span className={`badge sq b-sec b-${question.type}`}>
                         {sectionAbbrev[question.type]}
                       </span>
                     </td>
@@ -879,7 +864,10 @@ export function QuizBuilderPage() {
   const mode = builder?.mode ?? defineMode;
   // Fetched only when quant is selected — lr/verbal never show a topics picker (§4).
   const topicsResource = useResource(
-    () => (defineType === "quant" ? api.topics("quant") : Promise.resolve({ topics: [] })),
+    () =>
+      defineType === "quant"
+        ? api.topics("quant")
+        : Promise.resolve({ topics: [] }),
     [defineType],
   );
   const setAndSave = (next: BuilderSession) => {
@@ -926,13 +914,17 @@ export function QuizBuilderPage() {
       const setCount = Number(form.get("setCount"));
       const standaloneCount = Number(form.get("standaloneCount"));
       if (setCount === 0 && standaloneCount === 0) {
-        setError(new Error("Set at least one of RC passages or VA questions above 0."));
+        setError(
+          new Error("Set at least one of RC passages or VA questions above 0."),
+        );
         return;
       }
       difficultyMix = readDifficultyMix();
       if (mixTotal(difficultyMix) > standaloneCount) {
         setError(
-          new Error("Difficulty counts can't add up to more than the VA question count."),
+          new Error(
+            "Difficulty counts can't add up to more than the VA question count.",
+          ),
         );
         return;
       }
@@ -950,12 +942,22 @@ export function QuizBuilderPage() {
       difficultyMix = readDifficultyMix();
       if (mixTotal(difficultyMix) > count) {
         setError(
-          new Error("Difficulty counts can't add up to more than the question count."),
+          new Error(
+            "Difficulty counts can't add up to more than the question count.",
+          ),
         );
         return;
       }
       const topics = readMultiSelect(form, "topics");
-      draw = { mode: "auto", title, type, scheduledAt, count, difficultyMix, topics };
+      draw = {
+        mode: "auto",
+        title,
+        type,
+        scheduledAt,
+        count,
+        difficultyMix,
+        topics,
+      };
     }
     setBusy(true);
     setError(null);
@@ -1153,7 +1155,9 @@ export function QuizBuilderPage() {
               className="inp"
               name="type"
               value={defineType}
-              onChange={(event) => setDefineType(event.target.value as QuizType | "")}
+              onChange={(event) =>
+                setDefineType(event.target.value as QuizType | "")
+              }
               required
             >
               <option value="" disabled>
@@ -1229,7 +1233,8 @@ export function QuizBuilderPage() {
               {(["easy", "medium", "hard"] as const).map((difficulty) => (
                 <label className="field" key={difficulty}>
                   <span>
-                    VA {difficulty} (optional — leave blank to draw from any difficulty)
+                    VA {difficulty} (optional — leave blank to draw from any
+                    difficulty)
                   </span>
                   <input
                     className="inp"
@@ -1256,7 +1261,10 @@ export function QuizBuilderPage() {
               </label>
               {(["easy", "medium", "hard"] as const).map((difficulty) => (
                 <label className="field" key={difficulty}>
-                  <span>{difficulty} (optional — leave blank to draw from any difficulty)</span>
+                  <span>
+                    {difficulty} (optional — leave blank to draw from any
+                    difficulty)
+                  </span>
                   <input
                     className="inp"
                     name={difficulty}
@@ -1318,52 +1326,52 @@ export function QuizBuilderPage() {
         builder.units &&
         builder.questionCount !== undefined &&
         builder.unitCount !== undefined && (
-        <div className="drawgrid">
-          <section className="card">
-            <div className="rowflex-between">
-              <h2 className="h2">Drawn questions</h2>
-              {builder.mode !== "manual" && (
-                <button
-                  className="btn sec"
-                  disabled={busy}
-                  onClick={() => void reshuffle()}
-                >
-                  Reshuffle
-                </button>
-              )}
-            </div>
-            <div className="drawlist">
-              {builder.questions.map((question, index) => (
-                <div className="drawrow" key={question.id}>
-                  <span className="num">{index + 1}</span>
-                  <span className="grow truncate">
-                    <MathText text={question.bodyMd} />
-                  </span>
-                  <span className="badge b-draft">{question.difficulty}</span>
+          <div className="drawgrid">
+            <section className="card">
+              <div className="rowflex-between">
+                <h2 className="h2">Drawn questions</h2>
+                {builder.mode !== "manual" && (
+                  <button
+                    className="btn sec"
+                    disabled={busy}
+                    onClick={() => void reshuffle()}
+                  >
+                    Reshuffle
+                  </button>
+                )}
+              </div>
+              <div className="drawlist">
+                {builder.questions.map((question, index) => (
+                  <div className="drawrow" key={question.id}>
+                    <span className="num">{index + 1}</span>
+                    <span className="grow truncate">
+                      <MathText text={question.bodyMd} />
+                    </span>
+                    <span className="badge b-draft">{question.difficulty}</span>
+                  </div>
+                ))}
+              </div>
+            </section>
+            <section className="card">
+              <h2 className="h2">Composition</h2>
+              <p>
+                <b className="num">{builder.questionCount}</b> questions in{" "}
+                <b className="num">{builder.unitCount}</b> timed units.
+              </p>
+              {builder.units.map((unit) => (
+                <div className="panel" key={unit.unitPosition}>
+                  Unit <span className="num">{unit.unitPosition}</span> ·{" "}
+                  {unit.kind} ·{" "}
+                  <span className="num">{unit.questionPositions.length}</span>{" "}
+                  questions
                 </div>
               ))}
-            </div>
-          </section>
-          <section className="card">
-            <h2 className="h2">Composition</h2>
-            <p>
-              <b className="num">{builder.questionCount}</b> questions in{" "}
-              <b className="num">{builder.unitCount}</b> timed units.
-            </p>
-            {builder.units.map((unit) => (
-              <div className="panel" key={unit.unitPosition}>
-                Unit <span className="num">{unit.unitPosition}</span> ·{" "}
-                {unit.kind} ·{" "}
-                <span className="num">{unit.questionPositions.length}</span>{" "}
-                questions
-              </div>
-            ))}
-            <Link className="btn block" to="/admin/quizzes/new/scoring">
-              Continue to timing & scoring
-            </Link>
-          </section>
-        </div>
-      )}
+              <Link className="btn block" to="/admin/quizzes/new/scoring">
+                Continue to timing & scoring
+              </Link>
+            </section>
+          </div>
+        )}
       {step === "scoring" && builder && builder.units && (
         <form
           className="card builderform"
@@ -1379,7 +1387,13 @@ export function QuizBuilderPage() {
               .map((kind) => (
                 <label className="field" key={kind}>
                   <span>{unitKindLabels[kind]}</span>
-                  <input className="inp" name={kind} type="number" min="1" required />
+                  <input
+                    className="inp"
+                    name={kind}
+                    type="number"
+                    min="1"
+                    required
+                  />
                 </label>
               ));
           })()}
@@ -1461,8 +1475,8 @@ export function QuizBuilderPage() {
             <span aria-hidden="true">i</span>
             <span>
               The participant duration is derived from the actual per-unit
-              allowances plus the buffer time between units. Admission
-              length is an independent API field.
+              allowances plus the buffer time between units. Admission length is
+              an independent API field.
             </span>
           </div>
           {builder.summary && (
@@ -1479,8 +1493,8 @@ export function QuizBuilderPage() {
                 )}
               </b>
               . This is the sum of each drawn unit allowance plus{" "}
-              <b className="num">{builder.summary.slackSec ?? 0}s</b> of
-              buffer time.
+              <b className="num">{builder.summary.slackSec ?? 0}s</b> of buffer
+              time.
             </div>
           )}
           <button className="btn" disabled={busy}>
@@ -2158,9 +2172,7 @@ export function ReportPage() {
                 </div>
                 <div className="ledger__row">
                   <span>Correct</span>
-                  <b className="ledger__val ledger__ok">
-                    {row.correctCount}
-                  </b>
+                  <b className="ledger__val ledger__ok">{row.correctCount}</b>
                 </div>
                 <div className="ledger__row">
                   <span>Wrong</span>
@@ -2232,9 +2244,7 @@ export function ReportPage() {
           {report.questions.map((question) => (
             <article className="bankcard" key={question.questionId}>
               <div className="rowflex-between">
-                <span className="bankcard__stem">
-                  Q{question.position}
-                </span>
+                <span className="bankcard__stem">Q{question.position}</span>
                 <span className="tiny">
                   Unit {question.unitPosition}.{question.subPosition}
                 </span>
@@ -2332,35 +2342,121 @@ function downloadParticipants(
   URL.revokeObjectURL(url);
 }
 
-export function UsersPage() {
-  const { user } = useAuth();
+type PersonChoice = { examId: ExamId; subject: string };
+type PeopleAction =
+  | {
+      kind: "access";
+      member: AdminUserSummary;
+      role: "student" | "admin";
+      choice?: PersonChoice;
+    }
+  | { kind: "block"; member: AdminUserSummary; blocked: boolean };
+
+const subjectOptions = [
+  ["*", "All subjects"],
+  ["verbal", "Verbal"],
+  ["quant", "Quantitative aptitude"],
+  ["lr", "Logical reasoning"],
+] as const;
+
+function defaultChoice(member: AdminUserSummary): PersonChoice | null {
+  const existing = member.adminScopes[0];
+  const examId = existing?.examId ?? member.registeredExams[0];
+  if (!examId) return null;
+  return { examId, subject: existing?.subjects[0] ?? "*" };
+}
+
+export function SuperadminHomePage() {
   const resource = useResource(() => api.users(), []);
-  const [target, setTarget] = useState<{
-    id: string;
-    name: string;
-    role: Role;
-  } | null>(null);
+  if (resource.loading) return <LoadingCard />;
+  if (resource.error || !resource.data)
+    return <ErrorState error={resource.error} retry={resource.reload} />;
+  const users = resource.data.users;
+  return (
+    <>
+      <PageHeader
+        title="Superadmin"
+        subtitle="Manage account access and assign teachers to focused exam workspaces."
+      />
+      <div className="dashgrid">
+        <Link className="card panel--link dashcard" to="/superadmin/people">
+          <span className="eyebrow">People & access</span>
+          <span className="dashcard__stat">
+            <span className="num">{users.length}</span> accounts
+          </span>
+          <span className="tiny">
+            {users.filter((member) => member.role === "admin").length} admins ·{" "}
+            {users.filter((member) => member.blockedAt !== null).length} blocked
+          </span>
+        </Link>
+        <Link className="card panel--link dashcard" to="/admin">
+          <span className="eyebrow">Exam workspaces</span>
+          <span className="dashcard__stat">Open an admin workspace</span>
+          <span className="tiny">
+            Questions and quizzes remain scoped by exam.
+          </span>
+        </Link>
+      </div>
+    </>
+  );
+}
+
+export function UsersPage() {
+  const resource = useResource(() => api.users(), []);
+  const [choices, setChoices] = useState<Record<string, PersonChoice>>({});
+  const [target, setTarget] = useState<PeopleAction | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+
+  const choiceFor = (member: AdminUserSummary) =>
+    choices[member.id] ?? defaultChoice(member);
+
   const change = async () => {
-    if (!target) return;
+    if (!target || busy) return;
+    setBusy(true);
+    setError(null);
     try {
-      await api.setUserRole(target.id, { role: target.role });
+      if (target.kind === "block") {
+        await api.setUserBlocked(target.member.id, { blocked: target.blocked });
+      } else if (target.role === "student") {
+        await api.setUserAccess(target.member.id, { role: "student" });
+      } else if (target.choice) {
+        await api.setUserAccess(target.member.id, {
+          role: "admin",
+          examId: target.choice.examId,
+          subjects: [target.choice.subject],
+        });
+      }
       setTarget(null);
       await resource.reload();
     } catch (caught) {
       setError(caught);
+    } finally {
+      setBusy(false);
     }
   };
+
+  const title =
+    target?.kind === "block"
+      ? `${target.blocked ? "Block" : "Restore"} ${target.member.name}?`
+      : target?.role === "student"
+        ? `Remove admin access for ${target.member.name}?`
+        : `Assign ${target?.member.name ?? "account"} as an admin?`;
+  const confirmLabel =
+    target?.kind === "block"
+      ? target.blocked
+        ? "Block access"
+        : "Restore access"
+      : target?.role === "student"
+        ? "Remove admin access"
+        : "Assign admin access";
+
   return (
     <>
       <PageHeader
-        title="Manage admins"
-        subtitle={
-          user?.role === "superadmin"
-            ? "You can promote and demote accounts."
-            : "Only a superadmin can change roles."
-        }
-        back={{ to: "/admin", label: "Console home" }}
+        title="People & access"
+        subtitle="Assign teachers only to exams they registered for, or block an account from signing in and joining quizzes."
+        back={{ to: "/superadmin", label: "Superadmin" }}
       />
       {error && <ErrorState error={error} />}
       {resource.loading ? (
@@ -2369,51 +2465,178 @@ export function UsersPage() {
         <ErrorState error={resource.error} retry={resource.reload} />
       ) : (
         <div className="rolegroup">
-          {resource.data.users.map((member) => (
-            <div className="card rowflex-between" key={member.id}>
-              <div className="namerow min-zero">
-                <div className="av sm" aria-hidden="true">
-                  {member.name.slice(0, 2).toUpperCase()}
-                </div>
-                <div className="min-zero">
-                  <b className="truncate">{member.name}</b>
-                  <div className="tiny truncate">
-                    {member.email} · joined {formatDateTime(member.createdAt)}
+          {resource.data.users.map((member) => {
+            const choice = choiceFor(member);
+            return (
+              <article className="card access-card" key={member.id}>
+                <div className="rowflex-between">
+                  <div className="namerow min-zero">
+                    <div className="av sm" aria-hidden="true">
+                      {member.name.slice(0, 2).toUpperCase()}
+                    </div>
+                    <div className="min-zero">
+                      <b className="truncate">{member.name}</b>
+                      <div className="tiny truncate">
+                        {member.email} · joined{" "}
+                        {formatDateTime(member.createdAt)}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="rowflex">
+                    <span className="badge b-draft">{member.role}</span>
+                    {member.blockedAt !== null && (
+                      <span className="badge b-err">Blocked</span>
+                    )}
                   </div>
                 </div>
-              </div>
-              <div className="rowflex">
-                <span className="badge b-draft">{member.role}</span>
+                <div className="access-card__meta tiny">
+                  Registered:{" "}
+                  {member.registeredExams.length
+                    ? member.registeredExams
+                        .map((exam) => EXAMS[exam].name)
+                        .join(", ")
+                    : "No exam selected"}
+                  {member.adminScopes.length > 0 && (
+                    <span>
+                      Admin scope:{" "}
+                      {member.adminScopes
+                        .map(
+                          (scope) =>
+                            `${EXAMS[scope.examId].name} · ${scope.subjects.includes("*") ? "all subjects" : scope.subjects.join(", ")}`,
+                        )
+                        .join("; ")}
+                    </span>
+                  )}
+                </div>
                 {member.role !== "superadmin" && (
-                  <button
-                    className="btn sm sec"
-                    disabled={user?.role !== "superadmin"}
-                    onClick={() =>
-                      setTarget({
-                        id: member.id,
-                        name: member.name,
-                        role: member.role === "admin" ? "student" : "admin",
-                      })
-                    }
-                  >
-                    {member.role === "admin" ? "Demote" : "Promote"}
-                  </button>
+                  <div className="access-card__controls">
+                    <label className="field">
+                      <span>Exam</span>
+                      <select
+                        className="sel"
+                        aria-label={`Exam for ${member.name}`}
+                        value={choice?.examId ?? ""}
+                        disabled={
+                          member.registeredExams.length === 0 ||
+                          member.blockedAt !== null
+                        }
+                        onChange={(event) =>
+                          setChoices((current) => ({
+                            ...current,
+                            [member.id]: {
+                              examId: event.target.value as ExamId,
+                              subject: choice?.subject ?? "*",
+                            },
+                          }))
+                        }
+                      >
+                        {member.registeredExams.length === 0 && (
+                          <option value="">No registered exam</option>
+                        )}
+                        {member.registeredExams.map((exam) => (
+                          <option value={exam} key={exam}>
+                            {EXAMS[exam].name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="field">
+                      <span>Subject access</span>
+                      <select
+                        className="sel"
+                        aria-label={`Subject access for ${member.name}`}
+                        value={choice?.subject ?? "*"}
+                        disabled={!choice || member.blockedAt !== null}
+                        onChange={(event) =>
+                          choice &&
+                          setChoices((current) => ({
+                            ...current,
+                            [member.id]: {
+                              ...choice,
+                              subject: event.target.value,
+                            },
+                          }))
+                        }
+                      >
+                        {subjectOptions.map(([value, label]) => (
+                          <option value={value} key={value}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="rowflex access-card__actions">
+                      <button
+                        className="btn sm"
+                        type="button"
+                        disabled={!choice || member.blockedAt !== null}
+                        onClick={() =>
+                          choice &&
+                          setTarget({
+                            kind: "access",
+                            member,
+                            role: "admin",
+                            choice,
+                          })
+                        }
+                      >
+                        {member.role === "admin"
+                          ? "Update admin access"
+                          : "Assign as admin"}
+                      </button>
+                      {member.role === "admin" && (
+                        <button
+                          className="btn sm sec"
+                          type="button"
+                          onClick={() =>
+                            setTarget({
+                              kind: "access",
+                              member,
+                              role: "student",
+                            })
+                          }
+                        >
+                          Remove admin access
+                        </button>
+                      )}
+                      <button
+                        className={`btn sm ${member.blockedAt === null ? "danger" : "sec"}`}
+                        type="button"
+                        onClick={() =>
+                          setTarget({
+                            kind: "block",
+                            member,
+                            blocked: member.blockedAt === null,
+                          })
+                        }
+                      >
+                        {member.blockedAt === null
+                          ? "Block account"
+                          : "Restore account"}
+                      </button>
+                    </div>
+                  </div>
                 )}
-              </div>
-            </div>
-          ))}
+              </article>
+            );
+          })}
         </div>
       )}
       <ConfirmDialog
         open={Boolean(target)}
-        title={`${target?.role === "admin" ? "Promote" : "Demote"} ${target?.name ?? "account"}?`}
-        confirmLabel="Change role"
-        danger={target?.role === "student"}
-        onClose={() => setTarget(null)}
+        title={title}
+        confirmLabel={busy ? "Saving…" : confirmLabel}
+        cancelLabel="Cancel"
+        busy={busy}
+        danger={
+          target?.kind === "block" ? target.blocked : target?.role === "student"
+        }
+        onClose={() => !busy && setTarget(null)}
         onConfirm={() => void change()}
       >
-        Access changes propagate through the backend role cache within about 60
-        seconds.
+        {target?.kind === "block" && target.blocked
+          ? "This immediately ends access for existing sessions and prevents future sign-in until restored."
+          : "The server will apply this permission change immediately."}
       </ConfirmDialog>
     </>
   );

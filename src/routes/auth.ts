@@ -3,9 +3,10 @@
 import { Hono } from "hono"
 import type { Bindings, Variables } from "../core/config"
 import { MAX_GOOGLE_SIGNIN_BODY_BYTES } from "../core/config"
-import type { GoogleSignInRequest, GoogleSignInResponse, GetMeResponse, LogoutResponse } from "../core/api"
+import type { GoogleSignInRequest, GoogleSignInResponse, GetMeResponse, LogoutResponse, SelectExamRequest, SelectExamResponse } from "../core/api"
+import { isExamId } from "../core/exams"
 import { currentUser, requireAuth } from "../middleware/auth"
-import { bootstrapSuperadminIfNeeded, findOrCreateByGoogleIdentity, getUserById } from "../db/users"
+import { BlockedAccountError, bootstrapSuperadminIfNeeded, findOrCreateByGoogleIdentity, getUserById, selectUserExam } from "../db/users"
 import { clearSessionCookie, setSessionCookie, signSession, verifyGoogleIdToken } from "../services/jwt"
 
 const BAD_TOKEN = { message: "Invalid or expired Google ID token" }
@@ -14,7 +15,10 @@ const auth = new Hono<{ Bindings: Bindings; Variables: Variables }>()
 
 // Bounded, allowlisted parse of the sign-in body — the only shape this route accepts.
 async function parseGoogleSignInBody(c: {
-  req: { header: (name: string) => string | undefined; text: () => Promise<string> }
+  req: {
+    header: (name: string) => string | undefined
+    text: () => Promise<string>
+  }
 }): Promise<string | null> {
   const contentLength = Number(c.req.header("content-length") ?? "0")
   if (contentLength > MAX_GOOGLE_SIGNIN_BODY_BYTES) return null
@@ -53,7 +57,10 @@ auth.post("/google", async (c) => {
   let user
   try {
     user = await findOrCreateByGoogleIdentity(c.env.DB, identity, () => Date.now())
-  } catch {
+  } catch (error) {
+    if (error instanceof BlockedAccountError) {
+      return c.json({ message: "Account access is blocked" }, 403)
+    }
     return c.json(BAD_TOKEN, 401)
   }
 
@@ -76,6 +83,23 @@ auth.post("/logout", async (c) => {
 
 auth.get("/me", requireAuth, (c) => {
   const body: GetMeResponse = currentUser(c)
+  return c.json(body, 200)
+})
+
+auth.post("/exam", requireAuth, async (c) => {
+  let parsed: unknown
+  try {
+    parsed = await c.req.json()
+  } catch {
+    return c.json({ message: "Invalid request body" }, 400)
+  }
+  const examId = (parsed as Partial<SelectExamRequest> | null)?.examId
+  if (!isExamId(examId) || Object.keys((parsed ?? {}) as object).some((key) => key !== "examId")) {
+    return c.json({ message: "Invalid exam" }, 400)
+  }
+  const user = await selectUserExam(c.env.DB, currentUser(c).id, examId, Date.now())
+  if (!user) return c.json({ message: "Authentication required" }, 401)
+  const body: SelectExamResponse = user
   return c.json(body, 200)
 })
 

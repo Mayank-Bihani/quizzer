@@ -37,7 +37,8 @@ AUTH-1 … AUTH-6, ADMIN-3. Gates every requirement in every other module.
 2. `POST /api/auth/google` sends it to the Worker.
 3. Worker fetches Google's **JWKS**, cached in KV, and verifies: signature, `iss`, `aud` (our client
    id), `exp`, `nbf`.
-4. Look up `users` by `google_sub`. Create on first sight with `role='student'` (AUTH-3).
+4. Look up `users` by `google_sub`. Reject blocked identities; otherwise create on first sight
+   with `role='student'` (AUTH-3).
 5. Issue **our own session token**, set as an `HttpOnly; Secure; SameSite=Lax` cookie.
 
 **Why our own session rather than passing Google's token around:** Google ID tokens expire in ~1
@@ -76,17 +77,17 @@ something the mechanism doesn't deliver. Revisit if revocation ever needs to be 
 requireAuth()                  // any signed-in user
 requireRole('admin')           // admin or superadmin
 requireRole('superadmin')      // superadmin only
-currentUser(ctx)               // { id, name, role, pictureUrl }
+requireAdminScope()            // admin/superadmin plus exam and subject scope
+currentUser(ctx)               // { id, name, role, pictureUrl, activeExam }
 ```
 
 Mounted per route group, not per handler — a route that forgets its guard should be a structural
 impossibility, not a review catch.
 
 **One route group needs two guards.** `/api/admin/*` is mostly `requireRole('admin')`, but
-`POST /api/admin/users/:id/role` is `requireRole('superadmin')` only (§3.5) — mounting the whole
-prefix at one role either lets an admin self-promote or locks admins out of quiz creation. That
-one route is its own mount point (or a `/api/admin/superadmin/*` sub-prefix), not covered by the
-outer group's guard (COUNCIL_FINDINGS.md #8).
+the roster and all `/api/admin/users/:id/*` mutations are `requireRole('superadmin')` only (§3.5).
+Exam-workspace routes use `requireAdminScope()` and apply its exam/subject filter in their D1
+queries, not just in the client.
 
 **`GET /api/images/:key` is not in BANK's admin-only group**, despite living under `/api`, since
 students need to load question images mid-quiz. It's `requireAuth()` only — any signed-in user,
@@ -103,8 +104,11 @@ to create the first one.
 
 ### 3.5 Roster management
 
-`superadmin` can promote a student to `admin` and demote an admin (AUTH-5, ADMIN-3). A superadmin
-cannot demote themselves if they are the last one.
+`superadmin` can promote a registered student to an exam/subject-scoped `admin`, change or remove
+that assignment, and block or restore an account (AUTH-5, ADMIN-3). Promotion is allowed only for
+an exam the person has registered for. A superadmin cannot block themselves or remove the last
+active superadmin. Blocking takes effect immediately because every authenticated request reads
+the user row from D1 and blocked rows are excluded; the durable row prevents repeat sign-up.
 
 ---
 
@@ -114,7 +118,10 @@ cannot demote themselves if they are the last one.
 
 ```sql
 users   id, google_sub UNIQUE, email UNIQUE, name, picture_url,
-        role ('student'|'admin'|'superadmin'), telegram_id NULL, created_at
+        role ('student'|'admin'|'superadmin'), telegram_id NULL, created_at,
+        active_exam NULL, blocked_at NULL, blocked_by NULL
+user_exam_memberships   (user_id, exam_id), registered_at
+admin_scopes            (user_id, exam_id, subject_key)
 ```
 
 `telegram_id` is reserved for a deferred feature and is not written by this module today
@@ -122,12 +129,14 @@ users   id, google_sub UNIQUE, email UNIQUE, name, picture_url,
 
 ## 5. Interfaces
 
-**Exposes to other modules:** `requireAuth`, `requireRole`, `currentUser`, `getUserById`.
+**Exposes to other modules:** `requireAuth`, `requireRole`, `requireAdminScope`, `currentUser`,
+`currentAdminScope`, `getUserById`.
 
 **Consumes:** KV (JWKS cache, role cache), D1 (`users`).
 
 **Routes:** `POST /api/auth/google` · `POST /api/auth/logout` · `GET /api/auth/me` ·
-`GET /api/admin/users` · `POST /api/admin/users/:id/role`
+`POST /api/auth/exam` · `GET /api/admin/users` · `POST /api/admin/users/:id/role` ·
+`POST /api/admin/users/:id/access` · `POST /api/admin/users/:id/block`
 
 ---
 
@@ -140,9 +149,9 @@ users   id, google_sub UNIQUE, email UNIQUE, name, picture_url,
   loses their run through no fault of their own. **The TTL must comfortably exceed the longest quiz
   window** — set at **30 days** (resolved 2026-09-05, §7). No silent refresh: when it lapses, the
   student just signs in again with Google, one click.
-- **Stateless sessions cannot be revoked before expiry.** Role changes are handled by §3.2, but a
-  compromised session token stays valid until it expires. Acceptable for this app; the fix (a
-  server-side session table) is a schema addition if it ever matters.
+- **Session tokens remain stateless.** Blocking still revokes application access immediately
+  because authentication re-reads the D1 user row; the signed token itself remains cryptographically
+  valid until expiry and becomes usable again if the account is restored.
 - **Cookies require same-origin.** They work because the frontend ships inside the same Worker
   ([[PLAN]] §"Frontend deployment"). If the frontend is ever split to another origin, this becomes a
   CORS and `SameSite` problem.

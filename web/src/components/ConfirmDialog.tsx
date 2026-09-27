@@ -5,6 +5,7 @@ type ConfirmDialogProps = {
   open: boolean;
   title: string;
   confirmLabel: string;
+  cancelLabel?: string;
   busy?: boolean;
   confirmDisabled?: boolean;
   danger?: boolean;
@@ -17,6 +18,7 @@ export function ConfirmDialog({
   open,
   title,
   confirmLabel,
+  cancelLabel = "Keep quiz",
   busy = false,
   confirmDisabled = false,
   danger = false,
@@ -65,7 +67,7 @@ export function ConfirmDialog({
             disabled={busy}
             onClick={onClose}
           >
-            Keep quiz
+            {cancelLabel}
           </button>
           <button
             className={`btn${danger ? " danger" : ""}`}

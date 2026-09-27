@@ -12,7 +12,13 @@ type Env = { Bindings: Bindings; Variables: Variables }
 const MAX_QUIZ_ID_BYTES = 128
 
 function resultsDeps(c: Context<Env>): ResultsDeps {
-  return { db: c.env.DB, kv: c.env.CACHE, bank: c.get("bank"), now: () => Date.now(), onQuizClosed: c.get("onQuizClosed") }
+  return {
+    db: c.env.DB,
+    kv: c.env.CACHE,
+    bank: c.get("bank"),
+    now: () => Date.now(),
+    onQuizClosed: c.get("onQuizClosed"),
+  }
 }
 
 function isBoundedString(value: string, maxBytes: number): boolean {
@@ -67,6 +73,7 @@ studentsRoutes.get("/me/history", async (c) => {
     return c.json({ message: "Invalid pagination parameters" }, 400)
   }
 
-  const response = await getHistory(resultsDeps(c), currentUser(c).id, limitRaw, offsetRaw)
+  const user = currentUser(c)
+  const response = await getHistory(resultsDeps(c), user.id, limitRaw, offsetRaw, user.activeExam ?? "cat")
   return c.json(response, 200)
 })

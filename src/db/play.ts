@@ -50,8 +50,18 @@ type QuizMetaRow = {
   marks_wrong: number | null
 }
 
-type UnitRow = { unit_position: number; kind: UnitKind; passage_id: string | null; time_limit_sec: number | null }
-type QuestionRow = { question_id: string; position: number; unit_position: number; sub_position: number }
+type UnitRow = {
+  unit_position: number
+  kind: UnitKind
+  passage_id: string | null
+  time_limit_sec: number | null
+}
+type QuestionRow = {
+  question_id: string
+  position: number
+  unit_position: number
+  sub_position: number
+}
 
 function toRuntimeQuizMeta(row: QuizMetaRow, units: UnitRow[], questions: QuestionRow[]): RuntimeQuizMeta | null {
   if (
@@ -109,14 +119,8 @@ function toRuntimeQuizMeta(row: QuizMetaRow, units: UnitRow[], questions: Questi
 
 async function loadUnitsAndQuestions(db: D1Database, quizId: string): Promise<{ units: UnitRow[]; questions: QuestionRow[] }> {
   const [units, questions] = await Promise.all([
-    db
-      .prepare("SELECT unit_position, kind, passage_id, time_limit_sec FROM quiz_units WHERE quiz_id = ?")
-      .bind(quizId)
-      .all<UnitRow>(),
-    db
-      .prepare("SELECT question_id, position, unit_position, sub_position FROM quiz_questions WHERE quiz_id = ?")
-      .bind(quizId)
-      .all<QuestionRow>(),
+    db.prepare("SELECT unit_position, kind, passage_id, time_limit_sec FROM quiz_units WHERE quiz_id = ?").bind(quizId).all<UnitRow>(),
+    db.prepare("SELECT question_id, position, unit_position, sub_position FROM quiz_questions WHERE quiz_id = ?").bind(quizId).all<QuestionRow>(),
   ])
   return { units: units.results, questions: questions.results }
 }
@@ -126,7 +130,7 @@ export async function getRuntimeQuizMeta(db: D1Database, quizId: string): Promis
     .prepare(
       `SELECT id, quiz_number, title, type, status, scheduled_at, lobby_opens_at, ends_at, window_sec,
               seat_cap, question_count, unit_count, marks_correct, marks_wrong
-       FROM quizzes WHERE id = ?`
+       FROM quizzes WHERE id = ?`,
     )
     .bind(quizId)
     .first<QuizMetaRow>()
@@ -135,29 +139,29 @@ export async function getRuntimeQuizMeta(db: D1Database, quizId: string): Promis
   return toRuntimeQuizMeta(row, units, questions)
 }
 
-export async function getRuntimeQuizMetaByRoomCode(db: D1Database, roomCode: string): Promise<RuntimeQuizMeta | null> {
+export async function getRuntimeQuizMetaByRoomCode(db: D1Database, roomCode: string, examId?: string): Promise<RuntimeQuizMeta | null> {
   const row = await db
     .prepare(
       `SELECT id, quiz_number, title, type, status, scheduled_at, lobby_opens_at, ends_at, window_sec,
               seat_cap, question_count, unit_count, marks_correct, marks_wrong
-       FROM quizzes WHERE room_code = ?`
+       FROM quizzes WHERE room_code = ?${examId ? " AND exam_id = ?" : ""}`,
     )
-    .bind(roomCode)
+    .bind(roomCode, ...(examId ? [examId] : []))
     .first<QuizMetaRow>()
   if (!row) return null
   const { units, questions } = await loadUnitsAndQuestions(db, row.id)
   return toRuntimeQuizMeta(row, units, questions)
 }
 
-export async function listOpenQuizzes(db: D1Database, now: number): Promise<OpenQuizSummary[]> {
+export async function listOpenQuizzes(db: D1Database, now: number, examId?: string): Promise<OpenQuizSummary[]> {
   const { results } = await db
     .prepare(
       `SELECT id, quiz_number, title, type, room_code, scheduled_at, ends_at
        FROM quizzes
-       WHERE status = 'open' AND scheduled_at <= ? AND ends_at > ?
-       ORDER BY scheduled_at ASC, id ASC`
+       WHERE status = 'open' AND scheduled_at <= ? AND ends_at > ?${examId ? " AND exam_id = ?" : ""}
+       ORDER BY scheduled_at ASC, id ASC`,
     )
-    .bind(now, now)
+    .bind(now, now, ...(examId ? [examId] : []))
     .all<{
       id: string
       quiz_number: number
@@ -179,15 +183,15 @@ export async function listOpenQuizzes(db: D1Database, now: number): Promise<Open
   }))
 }
 
-export async function listUpcomingQuizzes(db: D1Database, now: number, windowMs: number): Promise<UpcomingQuizSummary[]> {
+export async function listUpcomingQuizzes(db: D1Database, now: number, windowMs: number, examId?: string): Promise<UpcomingQuizSummary[]> {
   const { results } = await db
     .prepare(
       `SELECT id, quiz_number, title, type, question_count, scheduled_at
        FROM quizzes
-       WHERE status = 'scheduled' AND scheduled_at > ? AND scheduled_at <= ?
-       ORDER BY scheduled_at ASC, id ASC`
+       WHERE status = 'scheduled' AND scheduled_at > ? AND scheduled_at <= ?${examId ? " AND exam_id = ?" : ""}
+       ORDER BY scheduled_at ASC, id ASC`,
     )
-    .bind(now, now + windowMs)
+    .bind(now, now + windowMs, ...(examId ? [examId] : []))
     .all<{
       id: string
       quiz_number: number
@@ -225,7 +229,7 @@ export async function getParticipant(db: D1Database, quizId: string, userId: str
     .prepare(
       `SELECT seat_no, started_at, current_unit_position, finished_at, total_score,
               correct_count, wrong_count, skipped_count, unanswered_count, total_time_ms
-       FROM participants WHERE quiz_id = ? AND user_id = ?`
+       FROM participants WHERE quiz_id = ? AND user_id = ?`,
     )
     .bind(quizId, userId)
     .first<{
@@ -293,7 +297,7 @@ export async function getActiveParticipantUnit(db: D1Database, quizId: string, u
   const row = await db
     .prepare(
       `SELECT unit_position, started_at, deadline_at, submit_by_at, closed_at, close_reason, submission_id, payload_hash
-       FROM participant_units WHERE quiz_id = ? AND user_id = ? AND closed_at IS NULL`
+       FROM participant_units WHERE quiz_id = ? AND user_id = ? AND closed_at IS NULL`,
     )
     .bind(quizId, userId)
     .first<{
@@ -309,16 +313,11 @@ export async function getActiveParticipantUnit(db: D1Database, quizId: string, u
   return row ? mapParticipantUnitRow(row) : null
 }
 
-export async function getParticipantUnit(
-  db: D1Database,
-  quizId: string,
-  userId: string,
-  unitPosition: number
-): Promise<ParticipantUnitRow | null> {
+export async function getParticipantUnit(db: D1Database, quizId: string, userId: string, unitPosition: number): Promise<ParticipantUnitRow | null> {
   const row = await db
     .prepare(
       `SELECT unit_position, started_at, deadline_at, submit_by_at, closed_at, close_reason, submission_id, payload_hash
-       FROM participant_units WHERE quiz_id = ? AND user_id = ? AND unit_position = ?`
+       FROM participant_units WHERE quiz_id = ? AND user_id = ? AND unit_position = ?`,
     )
     .bind(quizId, userId, unitPosition)
     .first<{
@@ -338,11 +337,14 @@ export async function getStatusCounts(db: D1Database, quizId: string): Promise<{
   const row = await db
     .prepare(
       `SELECT COUNT(*) AS participant_count, SUM(CASE WHEN finished_at IS NOT NULL THEN 1 ELSE 0 END) AS finished_count
-       FROM participants WHERE quiz_id = ?`
+       FROM participants WHERE quiz_id = ?`,
     )
     .bind(quizId)
     .first<{ participant_count: number; finished_count: number | null }>()
-  return { finishedCount: row?.finished_count ?? 0, participantCount: row?.participant_count ?? 0 }
+  return {
+    finishedCount: row?.finished_count ?? 0,
+    participantCount: row?.participant_count ?? 0,
+  }
 }
 
 // Bounded discovery — QUIZZING is the sole writer/reader of its own tables for this purpose;
@@ -352,7 +354,7 @@ export async function listDuePrepare(db: D1Database, now: number, limit: number)
   const { results } = await db
     .prepare(
       `SELECT id FROM quizzes WHERE status = 'scheduled' AND lobby_opens_at <= ?
-       ORDER BY lobby_opens_at ASC, id ASC LIMIT ?`
+       ORDER BY lobby_opens_at ASC, id ASC LIMIT ?`,
     )
     .bind(now, boundedLimit)
     .all<{ id: string }>()
@@ -368,7 +370,7 @@ export async function listDueClose(db: D1Database, now: number, limit: number): 
       `SELECT id, (ends_at + window_sec * 1000 + 5000) AS safe_close_at
        FROM quizzes
        WHERE status = 'open' AND (ends_at + window_sec * 1000 + 5000) <= ?
-       ORDER BY safe_close_at ASC, id ASC LIMIT ?`
+       ORDER BY safe_close_at ASC, id ASC LIMIT ?`,
     )
     .bind(now, boundedLimit)
     .all<{ id: string; safe_close_at: number }>()

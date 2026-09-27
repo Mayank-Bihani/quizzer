@@ -9,7 +9,13 @@ import { fromStoredDrawRequest, selectDraw, toBankFilters } from "../core/select
 import { applySettingsUpdate, deleteUnpublishedDraft, getActiveTemplates, insertDraft, occurrenceExists, type TemplateRow } from "../db/quizzes"
 import { reserveClaimAndPublish } from "./quiz-creation"
 
-export type MaterializerDeps = { db: D1Database; bank: BankContract; random: () => number }
+export type MaterializerDeps = {
+  db: D1Database
+  bank: BankContract
+  bankForExam?: (examId: string) => BankContract
+  random: () => number
+  scope?: { examId: string; subjects: string[] }
+}
 
 function computeUnitTimeLimits(units: QuizUnitDefinition[], timingPolicy: Partial<Record<UnitKind, number>>): { unitPosition: number; timeLimitSec: number }[] | null {
   const usedKinds = new Set(units.map((u) => u.kind))
@@ -17,42 +23,52 @@ function computeUnitTimeLimits(units: QuizUnitDefinition[], timingPolicy: Partia
     const value = timingPolicy[kind]
     if (value === undefined || !Number.isInteger(value) || value <= 0) return null
   }
-  return units.map((u) => ({ unitPosition: u.unitPosition, timeLimitSec: timingPolicy[u.kind] as number }))
+  return units.map((u) => ({
+    unitPosition: u.unitPosition,
+    timeLimitSec: timingPolicy[u.kind] as number,
+  }))
 }
 
-async function materializeOccurrence(
-  deps: MaterializerDeps,
-  template: TemplateRow,
-  scheduledAt: number,
-  now: number
-): Promise<{ quizId: string } | { failure: MaterializationFailure }> {
+async function materializeOccurrence(deps: MaterializerDeps, template: TemplateRow, scheduledAt: number, now: number): Promise<{ quizId: string } | { failure: MaterializationFailure }> {
+  const bank = deps.bankForExam?.(template.examId) ?? deps.bank
   const request = fromStoredDrawRequest(template.type, {
     setCount: template.setCount,
     standaloneCount: template.standaloneCount,
     difficultyMix: template.difficultyMix,
     topics: template.topics,
   })
-  const candidates = await deps.bank.listUnused(toBankFilters(request))
+  const candidates = await bank.listUnused(toBankFilters(request))
   const draw = selectDraw(candidates, request, deps.random)
   if (!draw.ok) {
-    return { failure: { templateId: template.id, scheduledAt, code: "pool_exhausted" } }
+    return {
+      failure: { templateId: template.id, scheduledAt, code: "pool_exhausted" },
+    }
   }
   // A set-based draw's actual size isn't bounded up front (units vary 4-5 questions each), so a
   // setCount that looked fine at template-creation time can still overflow quizzes.question_count's
   // <= 100 CHECK on a given occurrence — fail that occurrence cleanly rather than let it throw.
   if (draw.questions.length > MAX_GRADED_QUESTION_COUNT) {
-    return { failure: { templateId: template.id, scheduledAt, code: "pool_exhausted" } }
+    return {
+      failure: { templateId: template.id, scheduledAt, code: "pool_exhausted" },
+    }
   }
 
   const unitTimeLimits = computeUnitTimeLimits(draw.units, template.timingPolicy)
   if (!unitTimeLimits) {
-    return { failure: { templateId: template.id, scheduledAt, code: "missing_timing_configuration" } }
+    return {
+      failure: {
+        templateId: template.id,
+        scheduledAt,
+        code: "missing_timing_configuration",
+      },
+    }
   }
   const windowSec = unitTimeLimits.reduce((sum, u) => sum + u.timeLimitSec, 0) + template.slackSec
 
   const quizId = crypto.randomUUID()
   await insertDraft(deps.db, {
     id: quizId,
+    examId: template.examId,
     title: template.name,
     type: template.type,
     scheduledAt,
@@ -82,10 +98,15 @@ async function materializeOccurrence(
       timingPolicy: template.timingPolicy,
       windowSec,
     },
-    unitTimeLimits
+    unitTimeLimits,
   )
 
-  const outcome = await reserveClaimAndPublish(deps, quizId, template.type, draw.questions.map((q) => q.id))
+  const outcome = await reserveClaimAndPublish(
+    { ...deps, bank },
+    quizId,
+    template.type,
+    draw.questions.map((q) => q.id),
+  )
   if (outcome.kind === "locked") return { quizId }
 
   // A short claim or reservation conflict here is an essentially-impossible single-admin-
@@ -93,11 +114,13 @@ async function materializeOccurrence(
   // AC-6's "writes nothing" holds even in that case, and report it the same as any other
   // materialize failure rather than inventing a third failure code.
   await deleteUnpublishedDraft(deps.db, quizId)
-  return { failure: { templateId: template.id, scheduledAt, code: "pool_exhausted" } }
+  return {
+    failure: { templateId: template.id, scheduledAt, code: "pool_exhausted" },
+  }
 }
 
 export async function materializeTemplates(deps: MaterializerDeps, days: number, now: number): Promise<MaterializeResult> {
-  const templates = await getActiveTemplates(deps.db)
+  const templates = await getActiveTemplates(deps.db, deps.scope)
   const quizIds: string[] = []
   const failures: MaterializationFailure[] = []
 

@@ -1,6 +1,7 @@
 // V1 constants: seat cap 120, room-code format, UNIT_SUBMISSION_TRANSPORT_MS=5000; positive unit allowances and configurable transition slack — PRD.md; QUIZZING.md §4-5.
 
 import type { BankContract, CloseResult, CurrentUser } from "./contracts"
+import type { AdminAccessScope } from "../db/users"
 
 // ============================================================================
 // Worker environment — extended additively by later sprints.
@@ -27,6 +28,7 @@ export type Bindings = {
 
 export type Variables = {
   currentUser: CurrentUser
+  adminScope: AdminAccessScope
   bank: BankContract
   // Locally-typed callback, not Telegram-shaped itself (AC-13) — lets routes/results.ts's lazy
   // close path fire the same post-commit hook the scheduler's close pass uses, composed once in
@@ -85,7 +87,11 @@ export const MAX_SEAT_CAP = 120
 export const MAX_TOPICS_PER_DRAW = 20
 
 // Human-readable room code, e.g. "QNT-8417" (PRD.md QUIZ-8) — a section prefix plus random digits.
-export const ROOM_CODE_PREFIX_BY_TYPE = { verbal: "VRB", quant: "QNT", lr: "LGR" } as const
+export const ROOM_CODE_PREFIX_BY_TYPE = {
+  verbal: "VRB",
+  quant: "QNT",
+  lr: "LGR",
+} as const
 export const ROOM_CODE_DIGIT_LENGTH = 4
 export const ROOM_CODE_MAX_COLLISION_RETRIES = 10
 

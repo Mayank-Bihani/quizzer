@@ -33,13 +33,16 @@ export type QuestionInsert = {
   source: string | null
 }
 
-export type ImportCandidate = { passages: PassageInsert[]; questions: QuestionInsert[] }
+export type ImportCandidate = {
+  passages: PassageInsert[]
+  questions: QuestionInsert[]
+}
 
 export class ImportCleanupFailedError extends Error {
   constructor(
     readonly importId: string,
     readonly stage: "questions" | "passages",
-    readonly cause: unknown
+    readonly cause: unknown,
   ) {
     super("import cleanup failed; forward repair required")
     this.name = "ImportCleanupFailedError"
@@ -86,7 +89,8 @@ export async function commitImport(
   importId: string,
   candidate: ImportCandidate,
   createdBy: string,
-  now: () => number
+  now: () => number,
+  examId = "cat",
 ): Promise<{ importId: string; counts: ImportCounts }> {
   const createdAt = now()
   const passageIds = new Map<string, string>()
@@ -96,10 +100,10 @@ export async function commitImport(
     const id = passageIds.get(passage.passageRef)
     return db
       .prepare(
-        `INSERT INTO passages (id, type, topic, title, body_md, image_key, source, import_id, created_by, created_at)
-         VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO passages (id, exam_id, type, topic, title, body_md, image_key, source, import_id, created_by, created_at)
+         VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)`,
       )
-      .bind(id, passage.type, passage.topic, passage.bodyMd, passage.imageKey, passage.source, importId, createdBy, createdAt)
+      .bind(id, examId, passage.type, passage.topic, passage.bodyMd, passage.imageKey, passage.source, importId, createdBy, createdAt)
   })
 
   const questionStatements = candidate.questions.map((question) => {
@@ -107,13 +111,14 @@ export async function commitImport(
     return db
       .prepare(
         `INSERT INTO questions (
-           id, type, topic, subtopic, difficulty, format, passage_id, group_position, body_md,
+           id, exam_id, type, topic, subtopic, difficulty, format, passage_id, group_position, body_md,
            image_key, option_a, option_b, option_c, option_d, correct_option, numeric_answer,
            numeric_tolerance, explanation_md, source, import_id, created_by, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         crypto.randomUUID(),
+        examId,
         question.type,
         question.topic,
         question.subtopic,
@@ -134,7 +139,7 @@ export async function commitImport(
         question.source,
         importId,
         createdBy,
-        createdAt
+        createdAt,
       )
   })
 

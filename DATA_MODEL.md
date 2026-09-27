@@ -1,6 +1,7 @@
 # Quizzer — V1 Data Model
 
-> Revised 2026-09-09. Design only. Executable initial schema: `migrations/0001_init.sql`.
+> Revised 2026-09-27. Executable schema: `migrations/0001_init.sql` through
+> `migrations/0007_exam_scoped_access.sql`.
 > This revises the unshipped baseline; it is not an applied production migration.
 > Module ownership is defined in [[MODULES]]. Wire types: [[CONTRACTS]] and [[API]].
 
@@ -8,7 +9,7 @@
 
 | Owner | Tables | Purpose |
 |---|---|---|
-| AUTH | users | Google identity, role and durable profile |
+| AUTH | users, user_exam_memberships, admin_scopes | Google identity, account state, exam registration and scoped admin access |
 | BANK | passages, questions | RC/LRDI shared content, question membership, solution and retirement |
 | QUIZZING | quiz_templates, quizzes | Recurrence policy, occurrence settings and lifecycle |
 | QUIZZING | quiz_units, quiz_questions | Ordered timed units and their graded questions |
@@ -17,7 +18,15 @@
 | QUIZZING | weekly_boards | Published weekly aggregates |
 | TELEGRAM | telegram_posts | Claim/send bookkeeping |
 
-There are 13 tables. SCHEDULER calls module functions; it owns/writes no table.
+Migration 0007 adds an `exam_id` discriminator to questions, passages, quizzes, and templates.
+Existing rows are assigned to CAT. Student list/history/join queries and admin bank/quiz/template/
+report queries filter by the authenticated account's active exam. Admin queries additionally
+filter by assigned subject keys; `*` grants all subjects in that exam.
+
+`users.blocked_at` and `blocked_by` implement recoverable removal. Blocked rows are retained to
+prevent the same Google identity from signing up again. `user_exam_memberships` records every exam
+a student has selected, while `users.active_exam` is the current workspace. `admin_scopes` is the
+server-enforced exam/subject boundary for teachers.
 BANK's existing `passages` name covers both RC text and LRDI shared material. No clock is stored
 in the bank. The section determines grouped unit kind: verbal -> rc; quant/lr -> lrdi.
 Questions retain stable IDs, section, topic, difficulty, format, solution/tolerance,

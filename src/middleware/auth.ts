@@ -7,7 +7,7 @@ import { getCookie } from "hono/cookie"
 import type { Bindings, Variables } from "../core/config"
 import { SESSION_COOKIE_NAME } from "../core/config"
 import type { CurrentUser, Role } from "../core/contracts"
-import { getRole, getUserById as getUserByIdFromDb } from "../db/users"
+import { getAdminAccessScope, getRole, getUserById as getUserByIdFromDb, type AdminAccessScope } from "../db/users"
 import { verifySession } from "../services/jwt"
 
 type Env = { Bindings: Bindings; Variables: Variables }
@@ -52,6 +52,21 @@ export function requireRole(minRole: "admin" | "superadmin"): MiddlewareHandler<
     c.set("currentUser", user)
     await next()
   }
+}
+
+export const requireAdminScope: MiddlewareHandler<Env> = async (c, next) => {
+  const user = c.get("currentUser") ?? (await resolveCurrentUser(c))
+  if (!user) return c.json(UNAUTHORIZED, 401)
+  if (ROLE_RANK[user.role] < ROLE_RANK.admin) return c.json(FORBIDDEN, 403)
+  const scope = await getAdminAccessScope(c.env.DB, user)
+  if (!scope) return c.json(FORBIDDEN, 403)
+  c.set("currentUser", user)
+  c.set("adminScope", scope)
+  await next()
+}
+
+export function currentAdminScope(c: Context<Env>): AdminAccessScope {
+  return c.get("adminScope")
 }
 
 export function currentUser(c: Context<Env>): CurrentUser {

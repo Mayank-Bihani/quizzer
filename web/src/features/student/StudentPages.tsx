@@ -28,6 +28,7 @@ import {
 import { formatDateTime, quizTypeLabels } from "../../lib/format";
 import { useAuth } from "../../auth/AuthProvider";
 import { FinishCard, HoldingCard } from "./DisclosureCards";
+import { useExamSelection } from "../../exams/exam-context";
 
 export function HomePage() {
   const { user } = useAuth();
@@ -129,11 +130,10 @@ export function HomePage() {
                   <div>
                     Quiz <b className="num">#{quiz.quizNumber}</b>
                   </div>
+                  <div>{quiz.questionCount} questions</div>
                   <div>
-                    {quiz.questionCount} questions
-                  </div>
-                  <div>
-                    Starts <b className="num">{formatDateTime(quiz.scheduledAt)}</b>
+                    Starts{" "}
+                    <b className="num">{formatDateTime(quiz.scheduledAt)}</b>
                   </div>
                 </div>
               </article>
@@ -472,22 +472,61 @@ function periodDateValue(
 }
 
 export function WeeklyBoardPage() {
+  const { selectedExam } = useExamSelection();
+  const hasPublishedData = selectedExam?.id === "cat";
+  const availableBoardTypes: Array<QuizType | "overall"> = hasPublishedData
+    ? [...boardTypes]
+    : ["overall"];
   const [search, setSearch] = useSearchParams();
-  const period: BoardPeriod = search.get("period") === "monthly" ? "monthly" : "weekly";
-  const type = boardTypes.includes(search.get("type") as QuizType | "overall")
+  const period: BoardPeriod =
+    search.get("period") === "monthly" ? "monthly" : "weekly";
+  const type = availableBoardTypes.includes(
+    search.get("type") as QuizType | "overall",
+  )
     ? (search.get("type") as QuizType | "overall")
     : "overall";
   const weekStart = search.get("weekStart") ?? undefined;
   const monthStart = search.get("monthStart") ?? undefined;
   const offset = Number(search.get("offset") ?? 0);
 
-  const resource = useResource<WeeklyBoardResponse | MonthlyBoardResponse>(
-    () =>
-      period === "monthly"
-        ? api.monthlyBoard({ type, limit: 50, offset, ...(monthStart ? { monthStart } : {}) })
-        : api.weeklyBoard({ type, limit: 50, offset, ...(weekStart ? { weekStart } : {}) } satisfies WeeklyBoardRequest),
-    [period, type, weekStart, monthStart, offset],
-  );
+  const resource = useResource<
+    WeeklyBoardResponse | MonthlyBoardResponse
+  >(() => {
+    if (!hasPublishedData) {
+      return Promise.resolve(
+        period === "monthly"
+          ? {
+              items: [],
+              total: 0,
+              limit: 50,
+              offset,
+              monthStart: monthStart ?? "",
+              type,
+            }
+          : {
+              items: [],
+              total: 0,
+              limit: 50,
+              offset,
+              weekStart: weekStart ?? "",
+              type,
+            },
+      );
+    }
+    return period === "monthly"
+      ? api.monthlyBoard({
+          type,
+          limit: 50,
+          offset,
+          ...(monthStart ? { monthStart } : {}),
+        })
+      : api.weeklyBoard({
+          type,
+          limit: 50,
+          offset,
+          ...(weekStart ? { weekStart } : {}),
+        } satisfies WeeklyBoardRequest);
+  }, [hasPublishedData, period, type, weekStart, monthStart, offset]);
 
   const update = (
     next: Partial<
@@ -528,7 +567,7 @@ export function WeeklyBoardPage() {
         ))}
       </div>
       <div className="seg board-tabs" role="tablist" aria-label="Board section">
-        {boardTypes.map((item) => (
+        {availableBoardTypes.map((item) => (
           <button
             key={item}
             className={item === type ? "on" : ""}
@@ -558,10 +597,15 @@ export function WeeklyBoardPage() {
                 <input
                   className="inp"
                   type="month"
-                  value={periodDateValue(resource.data, monthStart ?? "").slice(0, 7)}
+                  value={periodDateValue(resource.data, monthStart ?? "").slice(
+                    0,
+                    7,
+                  )}
                   onChange={(event) =>
                     update({
-                      monthStart: event.target.value ? `${event.target.value}-01` : "",
+                      monthStart: event.target.value
+                        ? `${event.target.value}-01`
+                        : "",
                       offset: "",
                     })
                   }
@@ -970,6 +1014,7 @@ export function HoldingPage() {
 
 export function ProfilePage() {
   const { user, signOut } = useAuth();
+  const { selectedExam } = useExamSelection();
   const navigate = useNavigate();
   if (!user) return null;
   return (
@@ -984,6 +1029,15 @@ export function ProfilePage() {
             <h2 className="h2 truncate">{user.name}</h2>
             <p className="tiny">Role: {user.role}</p>
           </div>
+        </div>
+        <div className="profile-preference">
+          <div>
+            <span className="wlabel">Selected exam</span>
+            <strong>{selectedExam?.name ?? "Not selected"}</strong>
+          </div>
+          <Link className="btn sec" to="/choose-exam?returnTo=%2Fprofile">
+            Change exam
+          </Link>
         </div>
         <div className="menu profile-menu">
           {user.role !== "student" && (

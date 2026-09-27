@@ -3,15 +3,7 @@
 // BankContract.getByIds, the redacted cache, and pure grading/scoring/validation — QUIZZING.md §5.
 
 import type { BankContract, DueCloseQuiz, OpenResult, ServedUnit, UnitContent } from "../core/contracts"
-import type {
-  CurrentUnitResponse,
-  JoinQuizResponse,
-  ListOpenQuizzesResponse,
-  ListUpcomingQuizzesResponse,
-  PlayStatusResponse,
-  QuizMeta,
-  SubmitUnitResponse,
-} from "../core/api"
+import type { CurrentUnitResponse, JoinQuizResponse, ListOpenQuizzesResponse, ListUpcomingQuizzesResponse, PlayStatusResponse, QuizMeta, SubmitUnitResponse } from "../core/api"
 import { UNIT_SUBMISSION_TRANSPORT_MS, UPCOMING_QUIZ_WINDOW_MS } from "../core/config"
 import { gradeAnswer } from "../core/grading"
 import { computeUnitDelta, marksForOutcome, type AnswerOutcome } from "../core/scoring"
@@ -40,6 +32,7 @@ export type RunDeps = {
   bank: BankContract
   now: () => number
   hash: (bytes: string) => Promise<string>
+  examId?: string
 }
 
 // ============================================================================
@@ -85,7 +78,12 @@ async function getUnitContent(deps: RunDeps, meta: RuntimeQuizMeta, unitPosition
 }
 
 function buildServedUnit(content: UnitContent, active: ParticipantUnitRow): ServedUnit {
-  return { ...content, startedAt: active.startedAt, deadlineAt: active.deadlineAt, submitByAt: active.submitByAt }
+  return {
+    ...content,
+    startedAt: active.startedAt,
+    deadlineAt: active.deadlineAt,
+    submitByAt: active.submitByAt,
+  }
 }
 
 // ============================================================================
@@ -119,9 +117,7 @@ export function unansweredCountForClosure(meta: RuntimeQuizMeta, unitPosition: n
   const unit = meta.units.find((u) => u.unitPosition === unitPosition)
   if (!unit) throw new Error("quiz-run invariant: unknown unit position")
   if (!finish) return unit.questionPositions.length
-  const reachedUpToHere = meta.units
-    .filter((u) => u.unitPosition <= unitPosition)
-    .reduce((sum, u) => sum + u.questionPositions.length, 0)
+  const reachedUpToHere = meta.units.filter((u) => u.unitPosition <= unitPosition).reduce((sum, u) => sum + u.questionPositions.length, 0)
   return unit.questionPositions.length + (meta.questionCount - reachedUpToHere)
 }
 
@@ -129,22 +125,25 @@ function computeNextUnit(
   meta: RuntimeQuizMeta,
   closingUnitPosition: number,
   now: number,
-  overallDeadline: number
-): { unitPosition: number; startedAt: number; deadlineAt: number; submitByAt: number } | null {
+  overallDeadline: number,
+): {
+  unitPosition: number
+  startedAt: number
+  deadlineAt: number
+  submitByAt: number
+} | null {
   const nextDef = meta.units.find((u) => u.unitPosition === closingUnitPosition + 1)
   if (!nextDef || now >= overallDeadline) return null
   const deadlineAt = Math.min(now + nextDef.timeLimitSec * 1000, overallDeadline)
-  return { unitPosition: nextDef.unitPosition, startedAt: now, deadlineAt, submitByAt: deadlineAt + UNIT_SUBMISSION_TRANSPORT_MS }
+  return {
+    unitPosition: nextDef.unitPosition,
+    startedAt: now,
+    deadlineAt,
+    submitByAt: deadlineAt + UNIT_SUBMISSION_TRANSPORT_MS,
+  }
 }
 
-async function settleIfExpired(
-  deps: RunDeps,
-  meta: RuntimeQuizMeta,
-  quizId: string,
-  userId: string,
-  active: ParticipantUnitRow,
-  now: number
-): Promise<void> {
+async function settleIfExpired(deps: RunDeps, meta: RuntimeQuizMeta, quizId: string, userId: string, active: ParticipantUnitRow, now: number): Promise<void> {
   if (now <= active.submitByAt) return
 
   const participant = await getParticipant(deps.db, quizId, userId)
@@ -172,17 +171,16 @@ async function settleIfExpired(
 // Shared PlayState resolution — join and current both use this — AC-7
 // ============================================================================
 
-async function resolveCurrentState(
-  deps: RunDeps,
-  meta: RuntimeQuizMeta,
-  quizId: string,
-  userId: string,
-  now: number
-): Promise<JoinQuizResponse["state"]> {
+async function resolveCurrentState(deps: RunDeps, meta: RuntimeQuizMeta, quizId: string, userId: string, now: number): Promise<JoinQuizResponse["state"]> {
   let participant = await getParticipant(deps.db, quizId, userId)
   if (!participant) throw new Error("quiz-run invariant: participant missing during state resolution")
   if (participant.finishedAt !== null) {
-    return { status: "finished", serverNow: now, totalScore: participant.totalScore, answeredCount: participant.correctCount + participant.wrongCount }
+    return {
+      status: "finished",
+      serverNow: now,
+      totalScore: participant.totalScore,
+      answeredCount: participant.correctCount + participant.wrongCount,
+    }
   }
 
   let active = await getActiveParticipantUnit(deps.db, quizId, userId)
@@ -191,14 +189,23 @@ async function resolveCurrentState(
     participant = await getParticipant(deps.db, quizId, userId)
     if (!participant) throw new Error("quiz-run invariant: participant missing after expiry settlement")
     if (participant.finishedAt !== null) {
-      return { status: "finished", serverNow: now, totalScore: participant.totalScore, answeredCount: participant.correctCount + participant.wrongCount }
+      return {
+        status: "finished",
+        serverNow: now,
+        totalScore: participant.totalScore,
+        answeredCount: participant.correctCount + participant.wrongCount,
+      }
     }
     active = await getActiveParticipantUnit(deps.db, quizId, userId)
   }
   if (!active) throw new Error("quiz-run invariant: no active unit for an unfinished participant")
 
   const content = await getUnitContent(deps, meta, active.unitPosition)
-  return { status: "active", serverNow: now, unit: buildServedUnit(content, active) }
+  return {
+    status: "active",
+    serverNow: now,
+    unit: buildServedUnit(content, active),
+  }
 }
 
 function toQuizMeta(meta: RuntimeQuizMeta, participantStartedAt: number): QuizMeta {
@@ -221,26 +228,24 @@ function toQuizMeta(meta: RuntimeQuizMeta, participantStartedAt: number): QuizMe
 // ============================================================================
 
 export async function listOpen(deps: RunDeps): Promise<ListOpenQuizzesResponse> {
-  return { quizzes: await listOpenQuizzes(deps.db, deps.now()) }
+  return { quizzes: await listOpenQuizzes(deps.db, deps.now(), deps.examId) }
 }
 
 export async function listUpcoming(deps: RunDeps): Promise<ListUpcomingQuizzesResponse> {
-  return { quizzes: await listUpcomingQuizzes(deps.db, deps.now(), UPCOMING_QUIZ_WINDOW_MS) }
+  return {
+    quizzes: await listUpcomingQuizzes(deps.db, deps.now(), UPCOMING_QUIZ_WINDOW_MS, deps.examId),
+  }
 }
 
 // ============================================================================
 // Join — AC-6
 // ============================================================================
 
-export type JoinOutcome =
-  | { kind: "ok"; response: JoinQuizResponse }
-  | { kind: "not_found" }
-  | { kind: "full" }
-  | { kind: "unavailable" }
+export type JoinOutcome = { kind: "ok"; response: JoinQuizResponse } | { kind: "not_found" } | { kind: "full" } | { kind: "unavailable" }
 
 export async function join(deps: RunDeps, roomCode: string, userId: string): Promise<JoinOutcome> {
   const now = deps.now()
-  let meta = await getRuntimeQuizMetaByRoomCode(deps.db, roomCode)
+  let meta = await getRuntimeQuizMetaByRoomCode(deps.db, roomCode, deps.examId)
   if (!meta) return { kind: "not_found" }
   if (meta.status === "cancelled") return { kind: "unavailable" }
 
@@ -248,7 +253,7 @@ export async function join(deps: RunDeps, roomCode: string, userId: string): Pro
   if (!participant) {
     if (meta.status === "scheduled" && meta.lobbyOpensAt <= now) {
       await openRoom(deps, meta.id)
-      meta = (await getRuntimeQuizMetaByRoomCode(deps.db, roomCode)) ?? meta
+      meta = (await getRuntimeQuizMetaByRoomCode(deps.db, roomCode, deps.examId)) ?? meta
     }
     if (meta.status !== "open" || now < meta.scheduledAt || now >= meta.endsAt) return { kind: "unavailable" }
 
@@ -268,18 +273,17 @@ export async function join(deps: RunDeps, roomCode: string, userId: string): Pro
   }
 
   const state = await resolveCurrentState(deps, meta, meta.id, userId, now)
-  return { kind: "ok", response: { meta: toQuizMeta(meta, participant.startedAt), state } }
+  return {
+    kind: "ok",
+    response: { meta: toQuizMeta(meta, participant.startedAt), state },
+  }
 }
 
 // ============================================================================
 // Current — AC-7
 // ============================================================================
 
-export type CurrentOutcome =
-  | { kind: "ok"; response: CurrentUnitResponse }
-  | { kind: "not_found" }
-  | { kind: "forbidden" }
-  | { kind: "cancelled" }
+export type CurrentOutcome = { kind: "ok"; response: CurrentUnitResponse } | { kind: "not_found" } | { kind: "forbidden" } | { kind: "cancelled" }
 
 export async function current(deps: RunDeps, quizId: string, userId: string): Promise<CurrentOutcome> {
   const now = deps.now()
@@ -290,20 +294,17 @@ export async function current(deps: RunDeps, quizId: string, userId: string): Pr
   if (!participant) return { kind: "forbidden" }
 
   const state = await resolveCurrentState(deps, meta, quizId, userId, now)
-  return { kind: "ok", response: { meta: toQuizMeta(meta, participant.startedAt), state } }
+  return {
+    kind: "ok",
+    response: { meta: toQuizMeta(meta, participant.startedAt), state },
+  }
 }
 
 // ============================================================================
 // Submit — AC-8/9/10/11/12
 // ============================================================================
 
-export type SubmitOutcome =
-  | { kind: "ok"; response: SubmitUnitResponse }
-  | { kind: "not_found" }
-  | { kind: "forbidden" }
-  | { kind: "invalid" }
-  | { kind: "conflict" }
-  | { kind: "late" }
+export type SubmitOutcome = { kind: "ok"; response: SubmitUnitResponse } | { kind: "not_found" } | { kind: "forbidden" } | { kind: "invalid" } | { kind: "conflict" } | { kind: "late" }
 
 export async function submit(deps: RunDeps, quizId: string, userId: string, unitPosition: number, rawBody: unknown): Promise<SubmitOutcome> {
   const now = deps.now()
@@ -337,7 +338,16 @@ export async function submit(deps: RunDeps, quizId: string, userId: string, unit
   if (targetUnit.closedAt !== null) {
     if (targetUnit.submissionId === parsed.parsed.submissionId && targetUnit.payloadHash === payloadHash) {
       const state = await resolveCurrentState(deps, meta, quizId, userId, now)
-      return { kind: "ok", response: { closedUnit: { unitPosition, reason: targetUnit.closeReason as "completed" | "timed_out" }, state } }
+      return {
+        kind: "ok",
+        response: {
+          closedUnit: {
+            unitPosition,
+            reason: targetUnit.closeReason as "completed" | "timed_out",
+          },
+          state,
+        },
+      }
     }
     return { kind: "conflict" }
   }
@@ -354,7 +364,10 @@ export async function submit(deps: RunDeps, quizId: string, userId: string, unit
   const elapsedMs = Math.min(now, active.deadlineAt) - active.startedAt
   const outcomes: AnswerOutcome[] = []
   const answerWrites: AnswerWrite[] = []
-  const marksConfig = { marksCorrect: meta.marksCorrect, marksWrong: meta.marksWrong }
+  const marksConfig = {
+    marksCorrect: meta.marksCorrect,
+    marksWrong: meta.marksWrong,
+  }
 
   for (const answer of parsed.parsed.answers) {
     const idx = unitDef.questionPositions.indexOf(answer.position)
@@ -362,13 +375,18 @@ export async function submit(deps: RunDeps, quizId: string, userId: string, unit
     if (!question) throw new Error("quiz-run invariant: answer position not found among locked questions")
     if (answer.status !== "answered") {
       outcomes.push(answer.status)
-      answerWrites.push({ questionId: question.id, position: answer.position, status: answer.status, chosenOption: null, numericValue: null, isCorrect: null, marks: 0 })
+      answerWrites.push({
+        questionId: question.id,
+        position: answer.position,
+        status: answer.status,
+        chosenOption: null,
+        numericValue: null,
+        isCorrect: null,
+        marks: 0,
+      })
       continue
     }
-    const correct = gradeAnswer(
-      question,
-      answer.format === "mcq" ? { format: "mcq", chosenOption: answer.chosenOption } : { format: "tita", numericValue: answer.numericValue }
-    )
+    const correct = gradeAnswer(question, answer.format === "mcq" ? { format: "mcq", chosenOption: answer.chosenOption } : { format: "tita", numericValue: answer.numericValue })
     const outcome: AnswerOutcome = correct ? "correct" : "wrong"
     outcomes.push(outcome)
     answerWrites.push({
@@ -411,7 +429,16 @@ export async function submit(deps: RunDeps, quizId: string, userId: string, unit
     const raced = await getParticipantUnit(deps.db, quizId, userId, unitPosition)
     const state = await resolveCurrentState(deps, meta, quizId, userId, now)
     if (raced?.closedAt !== null && raced?.submissionId === parsed.parsed.submissionId && raced?.payloadHash === payloadHash) {
-      return { kind: "ok", response: { closedUnit: { unitPosition, reason: raced.closeReason as "completed" | "timed_out" }, state } }
+      return {
+        kind: "ok",
+        response: {
+          closedUnit: {
+            unitPosition,
+            reason: raced.closeReason as "completed" | "timed_out",
+          },
+          state,
+        },
+      }
     }
     return { kind: "conflict" }
   }
@@ -429,9 +456,22 @@ export async function submit(deps: RunDeps, quizId: string, userId: string, unit
     }
   } else {
     const content = await getUnitContent(deps, meta, next.unitPosition)
-    state = { status: "active", serverNow: now, unit: buildServedUnit(content, { ...next, closedAt: null, closeReason: null, submissionId: null, payloadHash: null }) }
+    state = {
+      status: "active",
+      serverNow: now,
+      unit: buildServedUnit(content, {
+        ...next,
+        closedAt: null,
+        closeReason: null,
+        submissionId: null,
+        payloadHash: null,
+      }),
+    }
   }
-  return { kind: "ok", response: { closedUnit: { unitPosition, reason: closeReason }, state } }
+  return {
+    kind: "ok",
+    response: { closedUnit: { unitPosition, reason: closeReason }, state },
+  }
 }
 
 // ============================================================================

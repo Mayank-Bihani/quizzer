@@ -20,36 +20,17 @@ import type {
   UpdateQuestionRequest,
   UpdateQuestionResponse,
 } from "../core/api"
-import {
-  parseBankCsv,
-  validateImageReferences,
-  type NormalizedPassage,
-  type NormalizedQuestion,
-  type ZipInventoryEntry,
-} from "../core/csv"
-import {
-  deleteImage,
-  deleteImagesByPrefix,
-  extractImagesFromZip,
-  generateImageKey,
-  imageKeyPrefix,
-  uploadImage,
-  type ExtractedImage,
-} from "../services/images"
-import {
-  commitImport,
-  deleteQuestionCascade,
-  getQuestionById,
-  listDistinctTopics,
-  listPassages,
-  listQuestionsPage,
-  updateQuestion,
-  type ImportCandidate,
-} from "../db/bank"
-import { currentUser, requireRole } from "../middleware/auth"
+import { parseBankCsv, validateImageReferences, type NormalizedPassage, type NormalizedQuestion, type ZipInventoryEntry } from "../core/csv"
+import { deleteImage, deleteImagesByPrefix, extractImagesFromZip, generateImageKey, imageKeyPrefix, uploadImage, type ExtractedImage } from "../services/images"
+import { commitImport, deleteQuestionCascade, getQuestionById, listDistinctTopics, listPassages, listQuestionsPage, updateQuestion, type ImportCandidate } from "../db/bank"
+import { currentAdminScope, currentUser, requireAdminScope } from "../middleware/auth"
 
 const bank = new Hono<{ Bindings: Bindings; Variables: Variables }>()
-bank.use("*", requireRole("admin"))
+bank.use("*", requireAdminScope)
+
+function canManageType(subjects: string[], type: string): boolean {
+  return subjects.includes("*") || subjects.includes(type)
+}
 
 const GENERIC_UPLOAD_ERROR = { message: "Invalid upload" }
 const ZERO_COUNTS: ImportCounts = {
@@ -66,7 +47,12 @@ function countsFrom(passages: NormalizedPassage[], questions: NormalizedQuestion
     byType[question.type]++
     byFormat[question.format]++
   }
-  return { questions: questions.length, passages: passages.length, byType, byFormat }
+  return {
+    questions: questions.length,
+    passages: passages.length,
+    byType,
+    byFormat,
+  }
 }
 
 function groupSummariesFrom(passages: NormalizedPassage[], questions: NormalizedQuestion[]): PassageGroupSummary[] {
@@ -77,7 +63,10 @@ function groupSummariesFrom(passages: NormalizedPassage[], questions: Normalized
   }
   return passages
     .filter((p) => sizeByRef.has(p.passageRef))
-    .map((p) => ({ passageId: p.passageRef, size: sizeByRef.get(p.passageRef) ?? 0 }))
+    .map((p) => ({
+      passageId: p.passageRef,
+      size: sizeByRef.get(p.passageRef) ?? 0,
+    }))
 }
 
 type UploadValidation =
@@ -114,7 +103,10 @@ async function validateUpload(req: Request): Promise<UploadValidation> {
   let parsedQuestions: NormalizedQuestion[] = []
   let imageReferences: { filename: string; line: number }[] = []
   if (csvFile.size > MAX_CSV_BYTES) {
-    errors.push({ line: 0, message: `CSV exceeds the maximum allowed size of ${MAX_CSV_BYTES} bytes` })
+    errors.push({
+      line: 0,
+      message: `CSV exceeds the maximum allowed size of ${MAX_CSV_BYTES} bytes`,
+    })
   } else {
     const csvText = new TextDecoder("utf-8").decode(await csvFile.arrayBuffer())
     const parsed = parseBankCsv(csvText)
@@ -130,12 +122,22 @@ async function validateUpload(req: Request): Promise<UploadValidation> {
     const zipBytes = new Uint8Array(await imagesFile.arrayBuffer())
     const extraction = extractImagesFromZip(zipBytes)
     if (extraction.malformed) {
-      errors.push({ line: 0, message: "Companion ZIP is malformed or exceeds the maximum upload size" })
+      errors.push({
+        line: 0,
+        message: "Companion ZIP is malformed or exceeds the maximum upload size",
+      })
       zipInventory = []
     } else {
       zipInventory = [
-        ...extraction.images.map((img) => ({ name: img.filename, accepted: true })),
-        ...extraction.rejected.map((r) => ({ name: r.name, accepted: false as const, reason: r.reason })),
+        ...extraction.images.map((img) => ({
+          name: img.filename,
+          accepted: true,
+        })),
+        ...extraction.rejected.map((r) => ({
+          name: r.name,
+          accepted: false as const,
+          reason: r.reason,
+        })),
       ]
       acceptedImages = extraction.images
     }
@@ -144,17 +146,32 @@ async function validateUpload(req: Request): Promise<UploadValidation> {
   errors.push(...validateImageReferences(imageReferences, zipInventory))
   errors.sort((a, b) => a.line - b.line)
 
-  return { kind: "validated", errors, passages: parsedPassages, questions: parsedQuestions, acceptedImages }
+  return {
+    kind: "validated",
+    errors,
+    passages: parsedPassages,
+    questions: parsedQuestions,
+    acceptedImages,
+  }
 }
 
 bank.post("/import/preview", async (c) => {
   const validation = await validateUpload(c.req.raw)
   if (validation.kind === "structural_error") return c.json(GENERIC_UPLOAD_ERROR, 400)
 
+  const denied = [...validation.passages, ...validation.questions].some((row) => !canManageType(currentAdminScope(c).subjects, row.type))
   const body: ImportPreviewResponse = {
     counts: countsFrom(validation.passages, validation.questions),
     passageGroups: groupSummariesFrom(validation.passages, validation.questions),
-    errors: validation.errors,
+    errors: denied
+      ? [
+          ...validation.errors,
+          {
+            line: 0,
+            message: "This import contains a subject outside your admin access",
+          },
+        ]
+      : validation.errors,
   }
   return c.json(body, 200)
 })
@@ -197,7 +214,11 @@ async function cleanupImportImages(bucket: R2Bucket, importId: string): Promise<
   try {
     await deleteImagesByPrefix(bucket, imageKeyPrefix(importId))
   } catch (cause) {
-    console.error("BANK R2 cleanup failed", { importId, prefix: imageKeyPrefix(importId), cause: String(cause) })
+    console.error("BANK R2 cleanup failed", {
+      importId,
+      prefix: imageKeyPrefix(importId),
+      cause: String(cause),
+    })
   }
 }
 
@@ -206,8 +227,16 @@ bank.post("/import/commit", async (c) => {
   if (validation.kind === "structural_error") return c.json(GENERIC_UPLOAD_ERROR, 400)
 
   if (validation.errors.length > 0) {
-    const body: ImportCommitResponse = { importId: null, counts: ZERO_COUNTS, errors: validation.errors }
+    const body: ImportCommitResponse = {
+      importId: null,
+      counts: ZERO_COUNTS,
+      errors: validation.errors,
+    }
     return c.json(body, 200)
+  }
+  const scope = currentAdminScope(c)
+  if ([...validation.passages, ...validation.questions].some((row) => !canManageType(scope.subjects, row.type))) {
+    return c.json({ message: "Insufficient permissions for an imported subject" }, 403)
   }
 
   const importId = crypto.randomUUID()
@@ -219,7 +248,10 @@ bank.post("/import/commit", async (c) => {
       filenameToKey.set(image.filename, key)
     }
   } catch (cause) {
-    console.error("BANK image upload failed", { importId, cause: String(cause) })
+    console.error("BANK image upload failed", {
+      importId,
+      cause: String(cause),
+    })
     await cleanupImportImages(c.env.IMAGES, importId)
     return c.json({ message: "Import failed" }, 500)
   }
@@ -230,11 +262,18 @@ bank.post("/import/commit", async (c) => {
   }
 
   try {
-    const result = await commitImport(c.env.DB, importId, candidate, currentUser(c).id, () => Date.now())
-    const body: ImportCommitResponse = { importId: result.importId, counts: result.counts, errors: [] }
+    const result = await commitImport(c.env.DB, importId, candidate, currentUser(c).id, () => Date.now(), scope.examId)
+    const body: ImportCommitResponse = {
+      importId: result.importId,
+      counts: result.counts,
+      errors: [],
+    }
     return c.json(body, 200)
   } catch (cause) {
-    console.error("BANK import commit failed", { importId, cause: String(cause) })
+    console.error("BANK import commit failed", {
+      importId,
+      cause: String(cause),
+    })
     await cleanupImportImages(c.env.IMAGES, importId)
     return c.json({ message: "Import failed" }, 500)
   }
@@ -281,32 +320,26 @@ bank.get("/questions", async (c) => {
       passageId,
     },
     limitRaw,
-    offsetRaw
+    offsetRaw,
+    currentAdminScope(c),
   )
-  const body: ListQuestionsResponse = { items, total, limit: limitRaw, offset: offsetRaw }
+  const body: ListQuestionsResponse = {
+    items,
+    total,
+    limit: limitRaw,
+    offset: offsetRaw,
+  }
   return c.json(body, 200)
 })
 
 bank.get("/questions/:id", async (c) => {
-  const question = await getQuestionById(c.env.DB, c.req.param("id"))
+  const question = await getQuestionById(c.env.DB, c.req.param("id"), currentAdminScope(c))
   if (!question) return c.json({ message: "Question not found" }, 404)
   const body: GetQuestionResponse = question
   return c.json(body, 200)
 })
 
-const PATCHABLE_FIELDS = [
-  "topic",
-  "subtopic",
-  "difficulty",
-  "bodyMd",
-  "optionA",
-  "optionB",
-  "optionC",
-  "optionD",
-  "numericTolerance",
-  "explanationMd",
-  "source",
-] as const
+const PATCHABLE_FIELDS = ["topic", "subtopic", "difficulty", "bodyMd", "optionA", "optionB", "optionC", "optionD", "numericTolerance", "explanationMd", "source"] as const
 
 bank.patch("/questions/:id", async (c) => {
   let body: unknown
@@ -322,7 +355,7 @@ bank.patch("/questions/:id", async (c) => {
   }
 
   const patch = body as UpdateQuestionRequest
-  const outcome = await updateQuestion(c.env.DB, c.req.param("id"), patch)
+  const outcome = await updateQuestion(c.env.DB, c.req.param("id"), patch, currentAdminScope(c))
   if (!outcome.ok) {
     if (outcome.reason === "not_found") return c.json({ message: "Question not found" }, 404)
     return c.json({ message: "Field cannot be edited on this question" }, 400)
@@ -332,7 +365,7 @@ bank.patch("/questions/:id", async (c) => {
 })
 
 bank.delete("/questions/:id", async (c) => {
-  const outcome = await deleteQuestionCascade(c.env.DB, c.req.param("id"))
+  const outcome = await deleteQuestionCascade(c.env.DB, c.req.param("id"), currentAdminScope(c))
   if (!outcome.ok) {
     if (outcome.reason === "not_found") return c.json({ message: "Question not found" }, 404)
     return c.json({ message: "Question is already used and cannot be deleted" }, 409)
@@ -349,7 +382,7 @@ bank.delete("/questions/:id", async (c) => {
 })
 
 bank.get("/passages", async (c) => {
-  const passages = await listPassages(c.env.DB)
+  const passages = await listPassages(c.env.DB, currentAdminScope(c))
   const body: ListPassagesResponse = { passages }
   return c.json(body, 200)
 })
@@ -359,7 +392,10 @@ bank.get("/topics", async (c) => {
   if (type === undefined || !VALID_TYPES.includes(type as QuizType)) {
     return c.json({ message: "Invalid type" }, 400)
   }
-  const topics = await listDistinctTopics(c.env.DB, type as QuizType)
+  if (!canManageType(currentAdminScope(c).subjects, type)) {
+    return c.json({ message: "Insufficient permissions" }, 403)
+  }
+  const topics = await listDistinctTopics(c.env.DB, type as QuizType, currentAdminScope(c))
   const body: ListTopicsResponse = { topics }
   return c.json(body, 200)
 })

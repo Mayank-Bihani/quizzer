@@ -3,12 +3,8 @@
 // module, and it is the only place `used_in_quiz_id`/`used_in_quiz_number` are ever set.
 
 import type { BankContract, Difficulty, QuestionFull, SelectionFilters } from "../core/contracts"
-import {
-  QUESTION_JOIN_PASSAGE_FROM,
-  QUESTION_JOIN_PASSAGE_SELECT,
-  toQuestionFull,
-  type JoinedQuestionRow,
-} from "./bank-rows"
+import { QUESTION_JOIN_PASSAGE_FROM, QUESTION_JOIN_PASSAGE_SELECT, toQuestionFull, type JoinedQuestionRow } from "./bank-rows"
+import type { ContentScope } from "./bank-crud"
 
 const ID_CHUNK_SIZE = 50 // stays comfortably under D1's bound SQL variable count
 const ALL_DIFFICULTIES: readonly Difficulty[] = ["easy", "medium", "hard"]
@@ -23,7 +19,16 @@ function chunk<T>(items: T[], size: number): T[][] {
   return chunks
 }
 
-export async function listUnused(db: D1Database, filters: SelectionFilters): Promise<QuestionFull[]> {
+function scopeSql(scope: ContentScope | undefined, alias = "q"): { clause: string; params: string[] } {
+  if (!scope) return { clause: "", params: [] }
+  const subjects = scope.subjects.includes("*") ? [] : scope.subjects
+  return {
+    clause: ` AND ${alias}.exam_id = ?${subjects.length > 0 ? ` AND ${alias}.type IN (${placeholders(subjects.length)})` : ""}`,
+    params: [scope.examId, ...subjects],
+  }
+}
+
+export async function listUnused(db: D1Database, filters: SelectionFilters, scope?: ContentScope): Promise<QuestionFull[]> {
   // A difficultyMix that doesn't cover the full count leaves a shortfall the selector fills from
   // any difficulty (src/core/selection.ts's `any` bucket) — so the candidate pool must span every
   // difficulty in that case, not just the ones explicitly named.
@@ -35,15 +40,16 @@ export async function listUnused(db: D1Database, filters: SelectionFilters): Pro
   // difficulties to filter by — that must skip only the standalone query, never the group query
   // below, which whole rc/lrdi groups always need regardless of any standalone filter.
   const topicClause = filters.topics.length > 0 ? ` AND q.topic IN (${placeholders(filters.topics.length)})` : ""
+  const scoped = scopeSql(scope)
   const standaloneRows =
     filters.count > 0 && difficulties.length > 0
       ? await db
           .prepare(
             `SELECT ${QUESTION_JOIN_PASSAGE_SELECT} ${QUESTION_JOIN_PASSAGE_FROM}
              WHERE q.type = ? AND q.passage_id IS NULL AND q.used_in_quiz_id IS NULL
-               AND q.difficulty IN (${placeholders(difficulties.length)})${topicClause}`
+               AND q.difficulty IN (${placeholders(difficulties.length)})${topicClause}${scoped.clause}`,
           )
-          .bind(filters.type, ...difficulties, ...filters.topics)
+          .bind(filters.type, ...difficulties, ...filters.topics, ...scoped.params)
           .all<JoinedQuestionRow>()
       : { results: [] as JoinedQuestionRow[] }
 
@@ -56,29 +62,21 @@ export async function listUnused(db: D1Database, filters: SelectionFilters): Pro
          AND q.passage_id NOT IN (
            SELECT DISTINCT passage_id FROM questions
            WHERE passage_id IS NOT NULL AND used_in_quiz_id IS NOT NULL
-         )`
+         )${scoped.clause}`,
     )
-    .bind(filters.type)
+    .bind(filters.type, ...scoped.params)
     .all<JoinedQuestionRow>()
 
   return [...standaloneRows.results, ...groupRows.results].map(toQuestionFull)
 }
 
-export async function claimUnused(
-  db: D1Database,
-  questionIds: string[],
-  quizId: string,
-  quizNumber: number
-): Promise<string[]> {
+export async function claimUnused(db: D1Database, questionIds: string[], quizId: string, quizNumber: number, scope?: ContentScope): Promise<string[]> {
   if (questionIds.length === 0) return []
 
+  const scoped = scopeSql(scope, "questions")
   for (const idChunk of chunk(questionIds, ID_CHUNK_SIZE)) {
     const statements = idChunk.map((id) =>
-      db
-        .prepare(
-          "UPDATE questions SET used_in_quiz_id = ?, used_in_quiz_number = ? WHERE id = ? AND used_in_quiz_id IS NULL"
-        )
-        .bind(quizId, quizNumber, id)
+      db.prepare(`UPDATE questions SET used_in_quiz_id = ?, used_in_quiz_number = ? WHERE id = ? AND used_in_quiz_id IS NULL${scoped.clause}`).bind(quizId, quizNumber, id, ...scoped.params),
     )
     await db.batch(statements)
   }
@@ -87,11 +85,14 @@ export async function claimUnused(
   const touchedPassageIds = new Set<string>()
   for (const idChunk of chunk(questionIds, ID_CHUNK_SIZE)) {
     const { results } = await db
-      .prepare(
-        `SELECT id, passage_id, used_in_quiz_id, used_in_quiz_number FROM questions WHERE id IN (${placeholders(idChunk.length)})`
-      )
+      .prepare(`SELECT id, passage_id, used_in_quiz_id, used_in_quiz_number FROM questions WHERE id IN (${placeholders(idChunk.length)})`)
       .bind(...idChunk)
-      .all<{ id: string; passage_id: string | null; used_in_quiz_id: string | null; used_in_quiz_number: number | null }>()
+      .all<{
+        id: string
+        passage_id: string | null
+        used_in_quiz_id: string | null
+        used_in_quiz_number: number | null
+      }>()
     const byId = new Map(results.map((r) => [r.id, r]))
     for (const id of idChunk) {
       const row = byId.get(id)
@@ -113,7 +114,7 @@ export async function claimUnused(
            AND NOT EXISTS (
              SELECT 1 FROM questions
              WHERE passage_id = ? AND (used_in_quiz_id IS NULL OR used_in_quiz_id != ?)
-           )`
+           )`,
       )
       .bind(quizId, passageId, passageId, quizId)
       .run()
@@ -122,16 +123,15 @@ export async function claimUnused(
   return confirmed
 }
 
-export async function getByIds(db: D1Database, questionIds: string[]): Promise<QuestionFull[]> {
+export async function getByIds(db: D1Database, questionIds: string[], scope?: ContentScope): Promise<QuestionFull[]> {
   if (questionIds.length === 0) return []
 
+  const scoped = scopeSql(scope)
   const byId = new Map<string, QuestionFull>()
   for (const idChunk of chunk(questionIds, ID_CHUNK_SIZE)) {
     const { results } = await db
-      .prepare(
-        `SELECT ${QUESTION_JOIN_PASSAGE_SELECT} ${QUESTION_JOIN_PASSAGE_FROM} WHERE q.id IN (${placeholders(idChunk.length)})`
-      )
-      .bind(...idChunk)
+      .prepare(`SELECT ${QUESTION_JOIN_PASSAGE_SELECT} ${QUESTION_JOIN_PASSAGE_FROM} WHERE q.id IN (${placeholders(idChunk.length)})${scoped.clause}`)
+      .bind(...idChunk, ...scoped.params)
       .all<JoinedQuestionRow>()
     for (const row of results) byId.set(row.id, toQuestionFull(row))
   }
@@ -144,10 +144,10 @@ export async function getByIds(db: D1Database, questionIds: string[]): Promise<Q
   return ordered
 }
 
-export function createBankContract(db: D1Database): BankContract {
+export function createBankContract(db: D1Database, scope?: ContentScope): BankContract {
   return {
-    listUnused: (filters) => listUnused(db, filters),
-    claimUnused: (questionIds, quizId, quizNumber) => claimUnused(db, questionIds, quizId, quizNumber),
-    getByIds: (questionIds) => getByIds(db, questionIds),
+    listUnused: (filters) => listUnused(db, filters, scope),
+    claimUnused: (questionIds, quizId, quizNumber) => claimUnused(db, questionIds, quizId, quizNumber, scope),
+    getByIds: (questionIds) => getByIds(db, questionIds, scope),
   }
 }

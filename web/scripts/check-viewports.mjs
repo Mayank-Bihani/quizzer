@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
 
@@ -8,6 +8,7 @@ const ROOT = new URL("../dist/", import.meta.url);
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const PORT = 4179;
 const DEBUG_PORT = 9231;
+const SCREENSHOT_PATH = process.env.QUIZZER_VIEWPORT_SCREENSHOT;
 const wait = (milliseconds) =>
   new Promise((resolve) => setTimeout(resolve, milliseconds));
 
@@ -455,7 +456,15 @@ try {
     });
   await call("Runtime.enable");
   await call("Page.enable");
+  await call("Page.navigate", {
+    url: `http://127.0.0.1:${PORT}/#/choose-exam`,
+  });
+  await wait(450);
+  await call("Runtime.evaluate", {
+    expression: `localStorage.setItem("quizzer:selected-exam:user-1", "cat")`,
+  });
   const routes = [
+    "/choose-exam",
     "/",
     "/join",
     "/lobby/QNT-1000",
@@ -503,6 +512,13 @@ try {
         url: `http://127.0.0.1:${PORT}/#${route}`,
       });
       await wait(450);
+      if (SCREENSHOT_PATH && width === 390 && route === "/choose-exam") {
+        const screenshot = await call("Page.captureScreenshot", {
+          format: "png",
+          captureBeyondViewport: true,
+        });
+        await writeFile(SCREENSHOT_PATH, screenshot.data, "base64");
+      }
       const evaluated = await call("Runtime.evaluate", {
         expression: `JSON.stringify({scrollWidth:document.documentElement.scrollWidth,clientWidth:document.documentElement.clientWidth,bodyWidth:document.body.scrollWidth,root:document.querySelector('#root')?.textContent?.slice(0,80),smallTargets:[...document.querySelectorAll('a[href],button:not([disabled]),input:not([type=hidden]),select,textarea,summary')].filter((element)=>{const style=getComputedStyle(element);const rect=element.getBoundingClientRect();return !element.classList.contains('sr-only')&&style.display!=='none'&&style.visibility!=='hidden'&&rect.width>0&&rect.height>0&&(rect.width<43.5||rect.height<43.5)}).map((element)=>({tag:element.tagName,text:(element.getAttribute('aria-label')||element.textContent||element.getAttribute('name')||'').trim().slice(0,40),width:Math.round(element.getBoundingClientRect().width),height:Math.round(element.getBoundingClientRect().height)}))})`,
         returnByValue: true,
@@ -552,7 +568,11 @@ try {
     `Viewport check passed: ${routes.length * widths.length + 1} route/width renders with no document overflow or runtime exception; visible phone student targets are at least 44px.`,
   );
 } finally {
-  chrome.kill("SIGTERM");
+  if (chrome.exitCode === null && chrome.signalCode === null) {
+    const exited = new Promise((resolve) => chrome.once("exit", resolve));
+    chrome.kill("SIGTERM");
+    await Promise.race([exited, wait(2_000)]);
+  }
   await new Promise((resolve) => server.close(resolve));
   await rm(profile, { recursive: true, force: true });
 }

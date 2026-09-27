@@ -6,6 +6,7 @@ import type {
   MonthlyBoardResponse,
   WeeklyBoardResponse,
 } from "../../../../src/core/api";
+import { ExamSelectionProvider } from "../../exams/exam-context";
 import { WeeklyBoardPage } from "./StudentPages";
 
 const { weeklyBoard, monthlyBoard } = vi.hoisted(() => ({
@@ -49,13 +50,23 @@ const MONTHLY_RESPONSE: MonthlyBoardResponse = {
 
 function renderPage(initialEntries: string[] = ["/boards/weekly"]) {
   return render(
-    <MemoryRouter initialEntries={initialEntries}>
-      <WeeklyBoardPage />
-    </MemoryRouter>,
+    <ExamSelectionProvider userId="u1">
+      <MemoryRouter initialEntries={initialEntries}>
+        <WeeklyBoardPage />
+      </MemoryRouter>
+    </ExamSelectionProvider>,
   );
 }
 
 beforeEach(() => {
+  const values = new Map([["quizzer:selected-exam:u1", "cat"]]);
+  Object.defineProperty(window, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+    },
+  });
   weeklyBoard.mockReset();
   monthlyBoard.mockReset();
   weeklyBoard.mockResolvedValue(WEEKLY_RESPONSE);
@@ -118,14 +129,22 @@ describe("WeeklyBoardPage — period toggle (Sprint 11)", () => {
 
     await user.click(screen.getByRole("tab", { name: "Monthly" }));
 
-    expect(await screen.findByText(/no published entries/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/no published entries/i),
+    ).toBeInTheDocument();
   });
 
   it("FE-5: pagination works identically to the weekly path when a monthly board has more rows than the page limit", async () => {
     const user = userEvent.setup();
     monthlyBoard.mockResolvedValue({
       items: [
-        { rank: 1, userId: "u2", name: "Bob", totalScore: 120, quizzesTaken: 8 },
+        {
+          rank: 1,
+          userId: "u2",
+          name: "Bob",
+          totalScore: 120,
+          quizzesTaken: 8,
+        },
       ],
       total: 75,
       limit: 50,

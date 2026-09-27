@@ -6,15 +6,13 @@ import type { Difficulty, QuizType, TimingPolicy, UnitKind } from "../core/contr
 import type { CreateTemplateRequest, TemplateSummary, UpdateTemplateRequest } from "../core/api"
 import { MAX_GRADED_QUESTION_COUNT, MAX_SEAT_CAP } from "../core/config"
 import { expandRrule } from "../core/schedule"
-import {
-  deactivateTemplateRow,
-  getTemplateSummaryById,
-  insertTemplateRow,
-  listTemplatesPage,
-  updateTemplateRow,
-} from "../db/quizzes"
+import { deactivateTemplateRow, getTemplateSummaryById, insertTemplateRow, listTemplatesPage, updateTemplateRow } from "../db/quizzes"
 
-export type TemplateDeps = { db: D1Database; now: () => number }
+export type TemplateDeps = {
+  db: D1Database
+  now: () => number
+  scope?: { examId: string; subjects: string[] }
+}
 
 const VALID_TYPES: readonly QuizType[] = ["verbal", "quant", "lr"]
 const VALID_DIFFICULTIES: readonly Difficulty[] = ["easy", "medium", "hard"]
@@ -58,11 +56,7 @@ function isValidCoreFields(input: {
   } else if (input.setCount !== null) return false
 
   if (wantsStandaloneCount) {
-    if (
-      !Number.isInteger(input.standaloneCount) ||
-      (input.standaloneCount as number) < standaloneCountMin ||
-      (input.standaloneCount as number) > MAX_GRADED_QUESTION_COUNT
-    ) {
+    if (!Number.isInteger(input.standaloneCount) || (input.standaloneCount as number) < standaloneCountMin || (input.standaloneCount as number) > MAX_GRADED_QUESTION_COUNT) {
       return false
     }
   } else if (input.standaloneCount !== null) return false
@@ -82,13 +76,7 @@ function isValidCoreFields(input: {
   return sum <= (input.standaloneCount as number)
 }
 
-function isValidScalarFields(input: {
-  slackSec: number
-  joinWindowSec: number
-  marksCorrect: number
-  marksWrong: number
-  seatCap: number
-}): boolean {
+function isValidScalarFields(input: { slackSec: number; joinWindowSec: number; marksCorrect: number; marksWrong: number; seatCap: number }): boolean {
   if (!Number.isInteger(input.slackSec) || input.slackSec < 0) return false
   if (!Number.isInteger(input.joinWindowSec) || input.joinWindowSec <= 0) return false
   if (!Number.isFinite(input.marksCorrect) || input.marksCorrect <= 0) return false
@@ -130,32 +118,28 @@ export async function createTemplate(deps: TemplateDeps, adminId: string, input:
   if (!isValidRrule(input.rrule, deps.now())) return { kind: "invalid" }
 
   const id = crypto.randomUUID()
-  await insertTemplateRow(deps.db, { id, createdBy: adminId, ...input })
-  const summary = await getTemplateSummaryById(deps.db, id)
+  await insertTemplateRow(deps.db, {
+    id,
+    examId: deps.scope?.examId,
+    createdBy: adminId,
+    ...input,
+  })
+  const summary = await getTemplateSummaryById(deps.db, id, deps.scope)
   return { kind: "ok", summary: summary! }
 }
 
-export async function listTemplates(
-  deps: Pick<TemplateDeps, "db">,
-  limit: number,
-  offset: number
-): Promise<{ items: TemplateSummary[]; total: number }> {
-  return listTemplatesPage(deps.db, limit, offset)
+export async function listTemplates(deps: Pick<TemplateDeps, "db" | "scope">, limit: number, offset: number): Promise<{ items: TemplateSummary[]; total: number }> {
+  return listTemplatesPage(deps.db, limit, offset, deps.scope)
 }
 
 export type PatchOutcome = { kind: "ok"; summary: TemplateSummary } | { kind: "not_found" } | { kind: "invalid" }
 
 export async function patchTemplate(deps: TemplateDeps, id: string, patch: UpdateTemplateRequest): Promise<PatchOutcome> {
-  const current = await getTemplateSummaryById(deps.db, id)
+  const current = await getTemplateSummaryById(deps.db, id, deps.scope)
   if (!current) return { kind: "not_found" }
 
   const touchesCoreFields =
-    patch.name !== undefined ||
-    patch.type !== undefined ||
-    patch.setCount !== undefined ||
-    patch.standaloneCount !== undefined ||
-    patch.difficultyMix !== undefined ||
-    patch.topics !== undefined
+    patch.name !== undefined || patch.type !== undefined || patch.setCount !== undefined || patch.standaloneCount !== undefined || patch.difficultyMix !== undefined || patch.topics !== undefined
   if (touchesCoreFields) {
     const effective = {
       name: patch.name ?? current.name,
@@ -170,12 +154,7 @@ export async function patchTemplate(deps: TemplateDeps, id: string, patch: Updat
     if (!isValidCoreFields(effective)) return { kind: "invalid" }
   }
 
-  const touchesScalarFields =
-    patch.slackSec !== undefined ||
-    patch.joinWindowSec !== undefined ||
-    patch.marksCorrect !== undefined ||
-    patch.marksWrong !== undefined ||
-    patch.seatCap !== undefined
+  const touchesScalarFields = patch.slackSec !== undefined || patch.joinWindowSec !== undefined || patch.marksCorrect !== undefined || patch.marksWrong !== undefined || patch.seatCap !== undefined
   if (touchesScalarFields) {
     const effective = {
       slackSec: patch.slackSec ?? current.slackSec,
@@ -199,19 +178,19 @@ export async function patchTemplate(deps: TemplateDeps, id: string, patch: Updat
 
   if (patch.rrule !== undefined && !isValidRrule(patch.rrule, deps.now())) return { kind: "invalid" }
 
-  await updateTemplateRow(deps.db, id, patch)
-  const summary = await getTemplateSummaryById(deps.db, id)
+  await updateTemplateRow(deps.db, id, patch, deps.scope)
+  const summary = await getTemplateSummaryById(deps.db, id, deps.scope)
   return { kind: "ok", summary: summary! }
 }
 
 export type DeactivateOutcome = { kind: "ok"; summary: TemplateSummary } | { kind: "not_found" } | { kind: "conflict" }
 
-export async function deactivateTemplate(deps: Pick<TemplateDeps, "db">, id: string): Promise<DeactivateOutcome> {
-  const changed = await deactivateTemplateRow(deps.db, id)
+export async function deactivateTemplate(deps: Pick<TemplateDeps, "db" | "scope">, id: string): Promise<DeactivateOutcome> {
+  const changed = await deactivateTemplateRow(deps.db, id, deps.scope)
   if (changed) {
-    const summary = await getTemplateSummaryById(deps.db, id)
+    const summary = await getTemplateSummaryById(deps.db, id, deps.scope)
     return { kind: "ok", summary: summary! }
   }
-  const existing = await getTemplateSummaryById(deps.db, id)
+  const existing = await getTemplateSummaryById(deps.db, id, deps.scope)
   return existing ? { kind: "conflict" } : { kind: "not_found" }
 }

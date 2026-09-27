@@ -3,7 +3,7 @@
 > **Scope:** the index. Which modules exist, what each owns, and where the boundaries are.
 > Requirements live in [[PRD]]; architecture in [[PLAN]].
 > **Status:** boundaries agreed, nothing built. Audited and resolved 2026-09-04 — see [[AUDIT]] §11.
-> **Last updated:** 2026-09-09
+> **Last updated:** 2026-09-27
 
 ---
 
@@ -11,7 +11,7 @@
 
 | Module | Owns | Phase |
 |---|---|---|
-| **[[AUTH]]** | Google sign-in, roles, sessions, route guards, superadmin bootstrap | 1 |
+| **[[AUTH]]** | Google sign-in, roles, blocking, exam membership, scoped admin access, sessions and guards | 1 |
 | **[[BANK]]** | CSV import, questions, passages, images, admin CRUD | 2 |
 | **[[QUIZZING]]** | Creation & selection · the run · scoring & results · leaderboards | 3, 4, 5, 7 |
 | **[[SCHEDULER]]** | Everything time-driven: open, announce, close, tally, recur | cross-cutting |
@@ -55,7 +55,7 @@ The boundary check that matters. If two modules write the same table, the bounda
 
 | Table | Sole writer | Read by |
 |---|---|---|
-| `users` | [[AUTH]] | everyone |
+| `users`, `user_exam_memberships`, `admin_scopes` | [[AUTH]] | everyone reads the resolved current user/scope; only AUTH writes access state |
 | `passages`, `questions` | [[BANK]] | [[QUIZZING]] (reads; retires **via** `claimUnused`) |
 | `quizzes`, `quiz_templates`, `quiz_units`, `quiz_questions` | [[QUIZZING]] | SCHEDULER receives metadata through calls; TELEGRAM receives DTOs |
 | `quiz_seats` | [[QUIZZING]] | — |

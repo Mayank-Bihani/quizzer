@@ -3,28 +3,9 @@
 // repository, and the injected BankContract — QUIZZING.md §4.
 
 import type { BankContract, CancelledPayload, Difficulty, DrawRequest, QuizType, TimingPolicy } from "../core/contracts"
-import type {
-  CreateQuizDraftResponse,
-  LockQuizResponse,
-  QuizAdminSummary,
-  ReshuffleQuizResponse,
-  UpdateQuizParamsRequest,
-} from "../core/api"
-import {
-  MAX_GRADED_QUESTION_COUNT,
-  MAX_SEAT_CAP,
-  ROOM_CODE_DIGIT_LENGTH,
-  ROOM_CODE_MAX_COLLISION_RETRIES,
-  ROOM_CODE_PREFIX_BY_TYPE,
-} from "../core/config"
-import {
-  buildManualDraw,
-  fromStoredDrawRequest,
-  selectDraw,
-  toBankFilters,
-  toStoredDrawRequest,
-  type ManualDrawFailureReason,
-} from "../core/selection"
+import type { CreateQuizDraftResponse, LockQuizResponse, QuizAdminSummary, ReshuffleQuizResponse, UpdateQuizParamsRequest } from "../core/api"
+import { MAX_GRADED_QUESTION_COUNT, MAX_SEAT_CAP, ROOM_CODE_DIGIT_LENGTH, ROOM_CODE_MAX_COLLISION_RETRIES, ROOM_CODE_PREFIX_BY_TYPE } from "../core/config"
+import { buildManualDraw, fromStoredDrawRequest, selectDraw, toBankFilters, toStoredDrawRequest, type ManualDrawFailureReason } from "../core/selection"
 import {
   applySettingsUpdate,
   cancelQuiz,
@@ -48,6 +29,7 @@ export type CreationDeps = {
   now: () => number
   random: () => number
   onQuizCancelled?: OnQuizCancelled
+  examId?: string
 }
 
 function computeWindowSec(unitLimits: (number | null)[], slackSec: number | null): number | null {
@@ -76,16 +58,9 @@ export type CreateInput =
       type: QuizType
       questionIds: string[]
     }
-export type CreateOutcome =
-  | { kind: "ok"; response: CreateQuizDraftResponse }
-  | { kind: "pool_exhausted" }
-  | { kind: "invalid_selection"; reason: ManualDrawFailureReason }
+export type CreateOutcome = { kind: "ok"; response: CreateQuizDraftResponse } | { kind: "pool_exhausted" } | { kind: "invalid_selection"; reason: ManualDrawFailureReason }
 
-async function createAutoDraft(
-  deps: CreationDeps,
-  adminId: string,
-  input: Extract<CreateInput, { mode: "auto" }>
-): Promise<CreateOutcome> {
+async function createAutoDraft(deps: CreationDeps, adminId: string, input: Extract<CreateInput, { mode: "auto" }>): Promise<CreateOutcome> {
   const candidates = await deps.bank.listUnused(toBankFilters(input))
   const draw = selectDraw(candidates, input, deps.random)
   if (!draw.ok) return { kind: "pool_exhausted" }
@@ -98,6 +73,7 @@ async function createAutoDraft(
   const id = crypto.randomUUID()
   await insertDraft(deps.db, {
     id,
+    examId: deps.examId ?? "cat",
     title: input.title,
     type: input.type,
     scheduledAt: input.scheduledAt,
@@ -127,11 +103,7 @@ async function createAutoDraft(
   }
 }
 
-async function createManualDraft(
-  deps: CreationDeps,
-  adminId: string,
-  input: Extract<CreateInput, { mode: "manual" }>
-): Promise<CreateOutcome> {
+async function createManualDraft(deps: CreationDeps, adminId: string, input: Extract<CreateInput, { mode: "manual" }>): Promise<CreateOutcome> {
   if (input.questionIds.length === 0) return { kind: "invalid_selection", reason: "empty_selection" }
 
   const candidates = await deps.bank.listUnused({
@@ -149,6 +121,7 @@ async function createManualDraft(
   const id = crypto.randomUUID()
   await insertDraft(deps.db, {
     id,
+    examId: deps.examId ?? "cat",
     title: input.title,
     type: input.type,
     scheduledAt: input.scheduledAt,
@@ -185,12 +158,7 @@ export async function createDraft(deps: CreationDeps, adminId: string, input: Cr
 // Reshuffle
 // ============================================================================
 
-export type ReshuffleOutcome =
-  | { kind: "ok"; response: ReshuffleQuizResponse }
-  | { kind: "not_found" }
-  | { kind: "conflict" }
-  | { kind: "pool_exhausted" }
-  | { kind: "manual_locked" }
+export type ReshuffleOutcome = { kind: "ok"; response: ReshuffleQuizResponse } | { kind: "not_found" } | { kind: "conflict" } | { kind: "pool_exhausted" } | { kind: "manual_locked" }
 
 export async function reshuffleDraft(deps: CreationDeps, id: string): Promise<ReshuffleOutcome> {
   const draft = await getDraftForReshuffle(deps.db, id)
@@ -212,27 +180,41 @@ export async function reshuffleDraft(deps: CreationDeps, id: string): Promise<Re
   if (draw.questions.length > MAX_GRADED_QUESTION_COUNT) return { kind: "pool_exhausted" }
 
   // Reshuffle always discards prior overrides and reapplies the stored policy's defaults.
-  const units = draw.units.map((u) => ({ ...u, timeLimitSec: draft.timingPolicy?.[u.kind] ?? null }))
+  const units = draw.units.map((u) => ({
+    ...u,
+    timeLimitSec: draft.timingPolicy?.[u.kind] ?? null,
+  }))
   const windowSec = computeWindowSec(
     units.map((u) => u.timeLimitSec),
-    draft.slackSec
+    draft.slackSec,
   )
   // A set-based redraw's actual question total can differ from the prior draw (units vary 4-5
   // questions each) even though the request (setCount/standaloneCount) is unchanged.
-  await replaceMembership(deps.db, id, units, draw.questions.map((q) => q.id), windowSec, draw.questions.length)
+  await replaceMembership(
+    deps.db,
+    id,
+    units,
+    draw.questions.map((q) => q.id),
+    windowSec,
+    draw.questions.length,
+  )
 
-  return { kind: "ok", response: { questions: draw.questions, units, unitCount: units.length, windowSec } }
+  return {
+    kind: "ok",
+    response: {
+      questions: draw.questions,
+      units,
+      unitCount: units.length,
+      windowSec,
+    },
+  }
 }
 
 // ============================================================================
 // Patch settings
 // ============================================================================
 
-export type PatchOutcome =
-  | { kind: "ok"; summary: QuizAdminSummary }
-  | { kind: "not_found" }
-  | { kind: "conflict" }
-  | { kind: "invalid" }
+export type PatchOutcome = { kind: "ok"; summary: QuizAdminSummary } | { kind: "not_found" } | { kind: "conflict" } | { kind: "invalid" }
 
 export async function patchSettings(deps: CreationDeps, id: string, patch: UpdateQuizParamsRequest): Promise<PatchOutcome> {
   const current = await getQuizForPatch(deps.db, id)
@@ -300,12 +282,7 @@ export async function patchSettings(deps: CreationDeps, id: string, patch: Updat
       scheduledAt: patch.scheduledAt !== undefined ? newScheduledAt : undefined,
       lobbyOpensAt: patch.scheduledAt !== undefined ? newScheduledAt - 300_000 : undefined,
       joinWindowSec: patch.joinWindowSec,
-      endsAt:
-        patch.scheduledAt !== undefined || patch.joinWindowSec !== undefined
-          ? newJoinWindowSec !== null
-            ? newScheduledAt + newJoinWindowSec * 1000
-            : null
-          : undefined,
+      endsAt: patch.scheduledAt !== undefined || patch.joinWindowSec !== undefined ? (newJoinWindowSec !== null ? newScheduledAt + newJoinWindowSec * 1000 : null) : undefined,
       slackSec: patch.slackSec,
       marksCorrect: patch.marksCorrect,
       marksWrong: patch.marksWrong,
@@ -313,7 +290,10 @@ export async function patchSettings(deps: CreationDeps, id: string, patch: Updat
       timingPolicy: patch.timingPolicy as TimingPolicy | undefined,
       windowSec,
     },
-    [...dbUnitWrites.entries()].map(([unitPosition, timeLimitSec]) => ({ unitPosition, timeLimitSec }))
+    [...dbUnitWrites.entries()].map(([unitPosition, timeLimitSec]) => ({
+      unitPosition,
+      timeLimitSec,
+    })),
   )
 
   const summary = await getQuizAdminSummary(deps.db, id)
@@ -324,11 +304,7 @@ export async function patchSettings(deps: CreationDeps, id: string, patch: Updat
 // Lock
 // ============================================================================
 
-export type LockOutcome =
-  | { kind: "ok"; response: LockQuizResponse }
-  | { kind: "not_found" }
-  | { kind: "conflict" }
-  | { kind: "invalid" }
+export type LockOutcome = { kind: "ok"; response: LockQuizResponse } | { kind: "not_found" } | { kind: "conflict" } | { kind: "invalid" }
 
 function validateLockSnapshot(snapshot: Awaited<ReturnType<typeof getLockSnapshot>>): boolean {
   if (!snapshot) return false
@@ -366,17 +342,9 @@ function validateLockSnapshot(snapshot: Awaited<ReturnType<typeof getLockSnapsho
 // Shared by admin lock (this file) and Sprint 7's unattended materializer: reserve-next-quiz-
 // number -> BankContract.claimUnused -> assign-room-code -> status='scheduled', with the same
 // same-owner-confirmed-claim retry safety. Never duplicate this sequence a second time — reuse it.
-export type ReserveClaimPublishOutcome =
-  | { kind: "locked"; roomCode: string; quizNumber: number }
-  | { kind: "short_claim"; requestedCount: number; claimedCount: number }
-  | { kind: "conflict" }
+export type ReserveClaimPublishOutcome = { kind: "locked"; roomCode: string; quizNumber: number } | { kind: "short_claim"; requestedCount: number; claimedCount: number } | { kind: "conflict" }
 
-export async function reserveClaimAndPublish(
-  deps: Pick<CreationDeps, "db" | "bank" | "random">,
-  id: string,
-  type: QuizType,
-  questionIds: string[]
-): Promise<ReserveClaimPublishOutcome> {
+export async function reserveClaimAndPublish(deps: Pick<CreationDeps, "db" | "bank" | "random">, id: string, type: QuizType, questionIds: string[]): Promise<ReserveClaimPublishOutcome> {
   const reserved = await reserveQuizNumber(deps.db, id)
   if (reserved === "not_draft") return { kind: "conflict" }
   const quizNumber = reserved
@@ -384,7 +352,11 @@ export async function reserveClaimAndPublish(
   const confirmed = new Set(await deps.bank.claimUnused(questionIds, id, quizNumber))
   const allConfirmed = questionIds.every((qid) => confirmed.has(qid))
   if (!allConfirmed) {
-    return { kind: "short_claim", requestedCount: questionIds.length, claimedCount: confirmed.size }
+    return {
+      kind: "short_claim",
+      requestedCount: questionIds.length,
+      claimedCount: confirmed.size,
+    }
   }
 
   for (let attempt = 0; attempt < ROOM_CODE_MAX_COLLISION_RETRIES; attempt++) {
@@ -397,7 +369,11 @@ export async function reserveClaimAndPublish(
     }
     const recheck = await getQuizAdminSummary(deps.db, id)
     if (recheck?.status === "scheduled" && recheck.roomCode && recheck.quizNumber) {
-      return { kind: "locked", roomCode: recheck.roomCode, quizNumber: recheck.quizNumber }
+      return {
+        kind: "locked",
+        roomCode: recheck.roomCode,
+        quizNumber: recheck.quizNumber,
+      }
     }
     return { kind: "conflict" }
   }
@@ -428,9 +404,23 @@ export async function lockQuiz(deps: CreationDeps, id: string): Promise<LockOutc
   const outcome = await reserveClaimAndPublish(deps, id, snapshot.type, snapshot.questionIds)
   if (outcome.kind === "conflict") return { kind: "conflict" }
   if (outcome.kind === "short_claim") {
-    return { kind: "ok", response: { locked: false, requestedCount: outcome.requestedCount, claimedCount: outcome.claimedCount } }
+    return {
+      kind: "ok",
+      response: {
+        locked: false,
+        requestedCount: outcome.requestedCount,
+        claimedCount: outcome.claimedCount,
+      },
+    }
   }
-  return { kind: "ok", response: { locked: true, roomCode: outcome.roomCode, quizNumber: outcome.quizNumber } }
+  return {
+    kind: "ok",
+    response: {
+      locked: true,
+      roomCode: outcome.roomCode,
+      quizNumber: outcome.quizNumber,
+    },
+  }
 }
 
 // ============================================================================
@@ -449,7 +439,10 @@ export async function cancel(deps: CreationDeps, id: string): Promise<CancelOutc
   // cancellation reason, so `reason` stays undefined.
   if (deps.onQuizCancelled) {
     try {
-      await deps.onQuizCancelled(id, { title: summary!.title, scheduledAt: summary!.scheduledAt })
+      await deps.onQuizCancelled(id, {
+        title: summary!.title,
+        scheduledAt: summary!.scheduledAt,
+      })
     } catch {
       // swallowed deliberately
     }

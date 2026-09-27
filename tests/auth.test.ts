@@ -18,15 +18,18 @@ async function googleSignIn(idToken: string) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ idToken }),
     },
-    env
+    env,
   )
 }
 
 function authedRequest(path: string, cookie: string, init: RequestInit = {}) {
   return app.request(
     path,
-    { ...init, headers: { ...(init.headers ?? {}), cookie: `quizzer_session=${cookie}` } },
-    env
+    {
+      ...init,
+      headers: { ...(init.headers ?? {}), cookie: `quizzer_session=${cookie}` },
+    },
+    env,
   )
 }
 
@@ -39,7 +42,7 @@ describe("POST /api/auth/google", () => {
     const { privateKey, jwk } = await makeGoogleKeyPair("kid-1")
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => jwksResponse([jwk]))
+      vi.fn(async () => jwksResponse([jwk])),
     )
     const idToken = await signGoogleIdToken(privateKey, "kid-1", env.GOOGLE_CLIENT_ID, {
       sub: "sub-first-signin",
@@ -60,10 +63,11 @@ describe("POST /api/auth/google", () => {
     expect(setCookieHeader).toContain("SameSite=Lax")
     expect(setCookieHeader).toContain("Max-Age=2592000")
 
-    const row = await env.DB.prepare("SELECT role, google_sub FROM users WHERE google_sub = ?")
-      .bind("sub-first-signin")
-      .first<{ role: string; google_sub: string }>()
-    expect(row).toMatchObject({ role: "student", google_sub: "sub-first-signin" })
+    const row = await env.DB.prepare("SELECT role, google_sub FROM users WHERE google_sub = ?").bind("sub-first-signin").first<{ role: string; google_sub: string }>()
+    expect(row).toMatchObject({
+      role: "student",
+      google_sub: "sub-first-signin",
+    })
 
     vi.unstubAllGlobals()
   })
@@ -72,7 +76,7 @@ describe("POST /api/auth/google", () => {
     const { privateKey, jwk } = await makeGoogleKeyPair("kid-2")
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => jwksResponse([jwk]))
+      vi.fn(async () => jwksResponse([jwk])),
     )
     const sub = "sub-repeat"
     const first = await signGoogleIdToken(privateKey, "kid-2", env.GOOGLE_CLIENT_ID, {
@@ -96,9 +100,7 @@ describe("POST /api/auth/google", () => {
 
     expect(secondBody.id).toBe(firstBody.id)
     expect(secondBody.role).toBe("admin")
-    const row = await env.DB.prepare("SELECT name FROM users WHERE id = ?")
-      .bind(firstBody.id)
-      .first<{ name: string }>()
+    const row = await env.DB.prepare("SELECT name FROM users WHERE id = ?").bind(firstBody.id).first<{ name: string }>()
     expect(row?.name).toBe("Updated Name")
 
     vi.unstubAllGlobals()
@@ -108,7 +110,7 @@ describe("POST /api/auth/google", () => {
     const { privateKey, jwk } = await makeGoogleKeyPair("kid-3")
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => jwksResponse([jwk]))
+      vi.fn(async () => jwksResponse([jwk])),
     )
     const idToken = await signGoogleIdToken(privateKey, "kid-3", "someone-elses-audience")
 
@@ -125,7 +127,7 @@ describe("POST /api/auth/google", () => {
     const { privateKey, jwk } = await makeGoogleKeyPair("kid-4")
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => jwksResponse([jwk]))
+      vi.fn(async () => jwksResponse([jwk])),
     )
 
     const nonMatching = await signGoogleIdToken(privateKey, "kid-4", env.GOOGLE_CLIENT_ID, {
@@ -152,22 +154,20 @@ describe("POST /api/auth/google", () => {
     expect(match2Body.role).toBe("superadmin")
     expect(match2Body.id).toBe(match1Body.id)
 
-    const superadminCount = await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'superadmin'")
-      .first<{ n: number }>()
+    const superadminCount = await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'superadmin'").first<{
+      n: number
+    }>()
     expect(superadminCount?.n).toBe(1)
 
     vi.unstubAllGlobals()
   })
 })
 
-async function signInAndGetCookie(
-  overrides: Record<string, unknown> = {},
-  kid = crypto.randomUUID()
-): Promise<{ cookie: string; body: { id: string; role: string } }> {
+async function signInAndGetCookie(overrides: Record<string, unknown> = {}, kid = crypto.randomUUID()): Promise<{ cookie: string; body: { id: string; role: string } }> {
   const { privateKey, jwk } = await makeGoogleKeyPair(kid)
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => jwksResponse([jwk]))
+    vi.fn(async () => jwksResponse([jwk])),
   )
   const idToken = await signGoogleIdToken(privateKey, kid, env.GOOGLE_CLIENT_ID, {
     sub: overrides.sub ?? crypto.randomUUID(),
@@ -204,7 +204,9 @@ describe("GET /api/auth/me and POST /api/auth/logout", () => {
   it("logout always succeeds, clears the cookie, and is idempotent", async () => {
     const { cookie } = await signInAndGetCookie()
 
-    const first = await authedRequest("/api/auth/logout", cookie, { method: "POST" })
+    const first = await authedRequest("/api/auth/logout", cookie, {
+      method: "POST",
+    })
     expect(await first.json()).toEqual({ success: true })
     const clearedCookie = first.headers.get("set-cookie") ?? ""
     expect(clearedCookie).toMatch(/Max-Age=0|Expires=Thu, 01 Jan 1970/)
@@ -225,8 +227,12 @@ describe("admin guard matrix", () => {
 
     const mutate = await app.request(
       "/api/admin/users/some-id/role",
-      { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ role: "admin" }) },
-      env
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ role: "admin" }),
+      },
+      env,
     )
     expect(mutate.status).toBe(401)
   })
@@ -245,13 +251,13 @@ describe("admin guard matrix", () => {
     expect(mutate.status).toBe(403)
   })
 
-  it("lets an admin read the roster but rejects role mutation with 403 and no write", async () => {
+  it("keeps the roster and role mutation hidden from an ordinary admin", async () => {
     const { cookie, body } = await signInAndGetCookie()
     await env.DB.prepare("UPDATE users SET role = 'admin' WHERE id = ?").bind(body.id).run()
     await env.CACHE.delete(`role:${body.id}`)
 
     const roster = await authedRequest("/api/admin/users", cookie)
-    expect(roster.status).toBe(200)
+    expect(roster.status).toBe(403)
 
     const { cookie: targetCookie, body: target } = await signInAndGetCookie()
     const mutate = await authedRequest(`/api/admin/users/${target.id}/role`, cookie, {
@@ -297,7 +303,11 @@ describe("GET /api/admin/users", () => {
     expect(roster.users.length).toBeGreaterThanOrEqual(1)
     for (const user of roster.users) {
       expect(user).toEqual(
-        expect.objectContaining({ id: expect.any(String), name: expect.any(String), role: expect.any(String) })
+        expect.objectContaining({
+          id: expect.any(String),
+          name: expect.any(String),
+          role: expect.any(String),
+        }),
       )
       expect(user).not.toHaveProperty("token")
       expect(user).not.toHaveProperty("googleSub")
@@ -355,9 +365,7 @@ describe("POST /api/admin/users/:id/role", () => {
     })
 
     expect(res.status).toBe(409)
-    const row = await env.DB.prepare("SELECT role FROM users WHERE id = ?")
-      .bind(superUser.id)
-      .first<{ role: string }>()
+    const row = await env.DB.prepare("SELECT role FROM users WHERE id = ?").bind(superUser.id).first<{ role: string }>()
     expect(row?.role).toBe("superadmin")
   })
 
@@ -376,8 +384,9 @@ describe("POST /api/admin/users/:id/role", () => {
     })
 
     expect(res.status).toBe(200)
-    const superadminCount = await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'superadmin'")
-      .first<{ n: number }>()
+    const superadminCount = await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'superadmin'").first<{
+      n: number
+    }>()
     expect(superadminCount?.n).toBeGreaterThanOrEqual(1)
   })
 
@@ -425,7 +434,10 @@ describe("src/db/users.ts — getRole KV/D1 boundary", () => {
 
     const result = await setUserRole(env.DB, env.CACHE, body.id, "student")
 
-    expect(result).toEqual({ ok: true, user: expect.objectContaining({ id: body.id, role: "student" }) })
+    expect(result).toEqual({
+      ok: true,
+      user: expect.objectContaining({ id: body.id, role: "student" }),
+    })
   })
 
   it("setUserRole reports not_found for a missing target distinctly from last_superadmin", async () => {

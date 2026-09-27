@@ -5,7 +5,7 @@
 > §5); this document is the wire-shape companion [[CONTRACTS]] §7 points to. [[SCHEDULER]] and
 > [[TELEGRAM]] have no HTTP surface and do not appear below.
 > **Status:** request/response types defined, nothing built.
-> **Last updated:** 2026-09-09
+> **Last updated:** 2026-09-27
 
 ---
 
@@ -54,12 +54,17 @@ do.
 | `POST` | `/api/auth/google` | `GoogleSignInRequest` | `GoogleSignInResponse` | 401 (bad/expired ID token) |
 | `POST` | `/api/auth/logout` | — (no body) | `LogoutResponse` | — |
 | `GET` | `/api/auth/me` | — (no body) | `GetMeResponse` | 401 |
-| `GET` | `/api/admin/users` | — (no body; roster isn't one of the four paginated routes) | `AdminListUsersResponse` | 403 |
+| `POST` | `/api/auth/exam` | `SelectExamRequest` | `SelectExamResponse` | 400, 401 |
+| `GET` | `/api/admin/users` | — (superadmin only; roster isn't one of the paginated routes) | `AdminListUsersResponse` | 403 |
 | `POST` | `/api/admin/users/:id/role` | `SetUserRoleRequest` | `SetUserRoleResponse` | 403, 404, 409 (demoting the last superadmin — AUTH.md §3.5) |
+| `POST` | `/api/admin/users/:id/access` | `SetUserAccessRequest` | `SetUserAccessResponse` | 400, 403, 404, 409 (exam not registered) |
+| `POST` | `/api/admin/users/:id/block` | `SetUserBlockedRequest` | `SetUserBlockedResponse` | 400, 403, 404, 409 (self or last superadmin) |
 
 `GoogleSignInResponse` is `CurrentUser` directly; the session itself is set as an `HttpOnly`
 cookie, a side effect, not a body field (AUTH.md §3.1). `AdminUserSummary` extends `CurrentUser`
-with `email`/`createdAt` — fields a self-view never needs but a roster view does.
+with `email`, `createdAt`, registered exams, admin scopes, and blocked status — fields a self-view
+never needs but the superadmin roster does. Blocking is recoverable: the row remains so the same
+Google identity cannot create a fresh account.
 
 ---
 

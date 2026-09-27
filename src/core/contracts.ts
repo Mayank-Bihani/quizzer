@@ -1,23 +1,25 @@
 // V1 contracts, revised 2026-09-09. Narrative: CONTRACTS.md, QUIZZING.md.
 // Definitions only; zero platform imports. HTTP shapes live in core/api.ts.
 
-export type QuizType = 'verbal' | 'quant' | 'lr'
-export type QuizStatus = 'draft' | 'scheduled' | 'open' | 'ended' | 'cancelled'
-export type Role = 'student' | 'admin' | 'superadmin'
-export type Difficulty = 'easy' | 'medium' | 'hard'
-export type QuestionFormat = 'mcq' | 'tita'
-export type UnitKind = 'standalone' | 'rc' | 'lrdi'
+export type QuizType = "verbal" | "quant" | "lr"
+export type QuizStatus = "draft" | "scheduled" | "open" | "ended" | "cancelled"
+export type Role = "student" | "admin" | "superadmin"
+export type ExamId = "cat" | "cuet" | "clat" | "gmat"
+export type Difficulty = "easy" | "medium" | "hard"
+export type QuestionFormat = "mcq" | "tita"
+export type UnitKind = "standalone" | "rc" | "lrdi"
 
 export type CurrentUser = {
   id: string
   name: string
   role: Role
   pictureUrl: string | null
+  activeExam: ExamId | null
 }
 
 export interface AuthContract {
   requireAuth(): void
-  requireRole(role: 'admin' | 'superadmin'): void
+  requireRole(role: "admin" | "superadmin"): void
   currentUser(ctx: unknown): CurrentUser
   getUserById(id: string): Promise<CurrentUser | null>
 }
@@ -46,7 +48,7 @@ export type QuestionFull = {
   optionB: string | null
   optionC: string | null
   optionD: string | null
-  correctOption: 'A' | 'B' | 'C' | 'D' | null
+  correctOption: "A" | "B" | "C" | "D" | null
   numericAnswer: number | null
   numericTolerance: number | null
   explanationMd: string
@@ -73,10 +75,15 @@ export type SelectionFilters = {
 // questions) — asking for "1" no longer means "grab any single question", it means "1 of whichever
 // kind you actually asked for".
 export type DrawRequest =
-  | { type: 'quant'; count: number; difficultyMix: Partial<Record<Difficulty, number>>; topics: string[] }
-  | { type: 'lr'; setCount: number }
   | {
-      type: 'verbal'
+      type: "quant"
+      count: number
+      difficultyMix: Partial<Record<Difficulty, number>>
+      topics: string[]
+    }
+  | { type: "lr"; setCount: number }
+  | {
+      type: "verbal"
       setCount: number // RC passages
       standaloneCount: number // standalone VA questions; may be 0
       standaloneDifficultyMix: Partial<Record<Difficulty, number>>
@@ -131,14 +138,29 @@ export type ServedUnit = UnitContent & {
 }
 
 export type UnitAnswer =
-  | { position: number; status: 'answered'; format: 'mcq'; chosenOption: 'A' | 'B' | 'C' | 'D' }
-  | { position: number; status: 'answered'; format: 'tita'; numericValue: number }
-  | { position: number; status: 'skipped' }
-  | { position: number; status: 'unanswered' } // timeout submission only
+  | {
+      position: number
+      status: "answered"
+      format: "mcq"
+      chosenOption: "A" | "B" | "C" | "D"
+    }
+  | {
+      position: number
+      status: "answered"
+      format: "tita"
+      numericValue: number
+    }
+  | { position: number; status: "skipped" }
+  | { position: number; status: "unanswered" } // timeout submission only
 
-export type UnitCloseReason = 'completed' | 'timed_out'
+export type UnitCloseReason = "completed" | "timed_out"
 export type OpenResult = { seatsSeeded: number; alreadyOpen: boolean }
-export type LeaderboardRow = { rank: number; userId: string; name: string; score: number }
+export type LeaderboardRow = {
+  rank: number
+  userId: string
+  name: string
+  score: number
+}
 export type CloseResult = {
   participantCount: number
   top10: LeaderboardRow[]
@@ -148,9 +170,12 @@ export type DueCloseQuiz = { quizId: string; safeCloseAt: number }
 export type MaterializationFailure = {
   templateId: string
   scheduledAt: number
-  code: 'pool_exhausted' | 'missing_timing_configuration'
+  code: "pool_exhausted" | "missing_timing_configuration"
 }
-export type MaterializeResult = { quizIds: string[]; failures: MaterializationFailure[] }
+export type MaterializeResult = {
+  quizIds: string[]
+  failures: MaterializationFailure[]
+}
 export type WeeklyBoardRow = {
   rank: number
   userId: string
@@ -159,7 +184,7 @@ export type WeeklyBoardRow = {
   quizzesTaken: number
 }
 export type BoardSummary = {
-  type: QuizType | 'overall'
+  type: QuizType | "overall"
   weekStart: string
   top10: WeeklyBoardRow[]
 }
@@ -180,7 +205,7 @@ export interface QuizzingSchedulerContract {
   computeWeeklyBoards(weekStart: string): Promise<BoardSummary[]>
 }
 
-export type TelegramPostKind = 'announce' | 'soon' | 'open' | 'result' | 'weekly' | 'monthly' | 'cancelled'
+export type TelegramPostKind = "announce" | "soon" | "open" | "result" | "weekly" | "monthly" | "cancelled"
 export type ClaimAndSendResult = { sent: boolean; skipped: boolean }
 export type FailedTelegramPostRef = {
   quizId: string | null
@@ -195,19 +220,27 @@ export type QuizAnnouncePayload = {
   questionCount: number
   unitCount: number
   windowSec: number // each student's duration
-  timingSummary: { kind: UnitKind; count: number; minTimeSec: number; maxTimeSec: number }[]
+  timingSummary: {
+    kind: UnitKind
+    count: number
+    minTimeSec: number
+    maxTimeSec: number
+  }[]
   roomCode?: string // only released at scheduledAt, including in delayed open posts
 }
 // Which of TG-1/TG-2/TG-3 is due, plus the exact payload to render it — CONTRACTS.md §5.
-export type DueAnnounceQuiz = { quizId: string; kind: 'announce' | 'soon' | 'open' } & QuizAnnouncePayload
-export type CancelledPayload = { title: string; scheduledAt: number; reason?: string }
+export type DueAnnounceQuiz = {
+  quizId: string
+  kind: "announce" | "soon" | "open"
+} & QuizAnnouncePayload
+export type CancelledPayload = {
+  title: string
+  scheduledAt: number
+  reason?: string
+}
 export type TelegramPayload = QuizAnnouncePayload | CloseResult | BoardSummary[] | CancelledPayload
 export interface TelegramContract {
   // Read-only discovery owned by TELEGRAM for SCHEDULER failure alerts.
   listFailedPosts(limit: number): Promise<FailedTelegramPostRef[]>
-  claimAndSend(
-    kind: TelegramPostKind,
-    target: { quizId: string } | { weekStart: string },
-    payload: TelegramPayload
-  ): Promise<ClaimAndSendResult>
+  claimAndSend(kind: TelegramPostKind, target: { quizId: string } | { weekStart: string }, payload: TelegramPayload): Promise<ClaimAndSendResult>
 }

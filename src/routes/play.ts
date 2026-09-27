@@ -17,7 +17,14 @@ async function sha256Hex(input: string): Promise<string> {
 }
 
 function runDeps(c: Context<Env>): RunDeps {
-  return { db: c.env.DB, kv: c.env.CACHE, bank: c.get("bank"), now: () => Date.now(), hash: sha256Hex }
+  return {
+    db: c.env.DB,
+    kv: c.env.CACHE,
+    bank: c.get("bank"),
+    examId: currentUser(c).activeExam ?? "cat",
+    now: () => Date.now(),
+    hash: sha256Hex,
+  }
 }
 
 function isBoundedString(value: string, maxBytes: number): boolean {

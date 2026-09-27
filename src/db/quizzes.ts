@@ -7,6 +7,7 @@ import type { QuizAdminSummary, TemplateSummary } from "../core/api"
 
 type QuizRow = {
   id: string
+  exam_id: string
   quiz_number: number | null
   template_id: string | null
   title: string
@@ -36,8 +37,17 @@ type QuizRow = {
   board_computed_at: number | null
 }
 
-type UnitRow = { unit_position: number; kind: string; passage_id: string | null; time_limit_sec: number | null }
-type QuestionRow = { question_id: string; position: number; unit_position: number }
+type UnitRow = {
+  unit_position: number
+  kind: string
+  passage_id: string | null
+  time_limit_sec: number | null
+}
+type QuestionRow = {
+  question_id: string
+  position: number
+  unit_position: number
+}
 
 function parseJsonColumn<T>(value: string | null): T | null {
   if (value === null) return null
@@ -103,20 +113,15 @@ function toAdminSummary(row: QuizRow, units: QuizUnitDefinition[]): QuizAdminSum
 
 async function loadUnits(db: D1Database, quizId: string): Promise<{ units: UnitRow[]; questions: QuestionRow[] }> {
   const [units, questions] = await Promise.all([
-    db
-      .prepare("SELECT unit_position, kind, passage_id, time_limit_sec FROM quiz_units WHERE quiz_id = ?")
-      .bind(quizId)
-      .all<UnitRow>(),
-    db
-      .prepare("SELECT question_id, position, unit_position FROM quiz_questions WHERE quiz_id = ?")
-      .bind(quizId)
-      .all<QuestionRow>(),
+    db.prepare("SELECT unit_position, kind, passage_id, time_limit_sec FROM quiz_units WHERE quiz_id = ?").bind(quizId).all<UnitRow>(),
+    db.prepare("SELECT question_id, position, unit_position FROM quiz_questions WHERE quiz_id = ?").bind(quizId).all<QuestionRow>(),
   ])
   return { units: units.results, questions: questions.results }
 }
 
 export type DraftInsert = {
   id: string
+  examId?: string
   title: string
   type: QuizType
   scheduledAt: number
@@ -139,11 +144,12 @@ export async function insertDraft(db: D1Database, draft: DraftInsert): Promise<v
   const statements = [
     db
       .prepare(
-        `INSERT INTO quizzes (id, template_id, title, type, question_count, unit_count, set_count, standalone_count, difficulty_mix, topics, scheduled_at, lobby_opens_at, seat_cap, selection_mode, created_by, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO quizzes (id, exam_id, template_id, title, type, question_count, unit_count, set_count, standalone_count, difficulty_mix, topics, scheduled_at, lobby_opens_at, seat_cap, selection_mode, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         draft.id,
+        draft.examId ?? "cat",
         draft.templateId ?? null,
         draft.title,
         draft.type,
@@ -158,13 +164,9 @@ export async function insertDraft(db: D1Database, draft: DraftInsert): Promise<v
         draft.seatCap ?? 120,
         draft.selectionMode ?? "auto",
         draft.createdBy,
-        draft.createdAt
+        draft.createdAt,
       ),
-    ...draft.units.map((unit) =>
-      db
-        .prepare("INSERT INTO quiz_units (quiz_id, unit_position, kind, passage_id) VALUES (?, ?, ?, ?)")
-        .bind(draft.id, unit.unitPosition, unit.kind, unit.passageId)
-    ),
+    ...draft.units.map((unit) => db.prepare("INSERT INTO quiz_units (quiz_id, unit_position, kind, passage_id) VALUES (?, ?, ?, ?)").bind(draft.id, unit.unitPosition, unit.kind, unit.passageId)),
   ]
 
   let position = 1
@@ -172,11 +174,7 @@ export async function insertDraft(db: D1Database, draft: DraftInsert): Promise<v
     for (let sub = 1; sub <= unit.questionPositions.length; sub++) {
       const questionId = draft.questionIds[position - 1]
       statements.push(
-        db
-          .prepare(
-            "INSERT INTO quiz_questions (quiz_id, question_id, position, unit_position, sub_position) VALUES (?, ?, ?, ?, ?)"
-          )
-          .bind(draft.id, questionId, position, unit.unitPosition, sub)
+        db.prepare("INSERT INTO quiz_questions (quiz_id, question_id, position, unit_position, sub_position) VALUES (?, ?, ?, ?, ?)").bind(draft.id, questionId, position, unit.unitPosition, sub),
       )
       position++
     }
@@ -196,10 +194,24 @@ export async function listQuizzesPage(
   db: D1Database,
   filters: { status?: QuizStatus },
   limit: number,
-  offset: number
+  offset: number,
+  scope?: { examId: string; subjects: string[] },
 ): Promise<{ items: QuizAdminSummary[]; total: number }> {
-  const where = filters.status ? "WHERE status = ?" : ""
-  const params = filters.status ? [filters.status] : []
+  const conditions: string[] = []
+  const params: unknown[] = []
+  if (scope) {
+    conditions.push("exam_id = ?")
+    params.push(scope.examId)
+    if (!scope.subjects.includes("*")) {
+      conditions.push(`type IN (${scope.subjects.map(() => "?").join(", ")})`)
+      params.push(...scope.subjects)
+    }
+  }
+  if (filters.status) {
+    conditions.push("status = ?")
+    params.push(filters.status)
+  }
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : ""
 
   const totalRow = await db
     .prepare(`SELECT COUNT(*) AS total FROM quizzes ${where}`)
@@ -239,10 +251,17 @@ export async function listQuizzesPage(
     questionsByQuiz.set(row.quiz_id, list)
   }
 
-  const items = results.map((row) =>
-    toAdminSummary(row, toUnitDefinitions(unitsByQuiz.get(row.id) ?? [], questionsByQuiz.get(row.id) ?? []))
-  )
+  const items = results.map((row) => toAdminSummary(row, toUnitDefinitions(unitsByQuiz.get(row.id) ?? [], questionsByQuiz.get(row.id) ?? [])))
   return { items, total: totalRow?.total ?? 0 }
+}
+
+export async function quizIsInScope(db: D1Database, id: string, scope: { examId: string; subjects: string[] }): Promise<boolean> {
+  const subjectSql = scope.subjects.includes("*") ? "" : ` AND type IN (${scope.subjects.map(() => "?").join(", ")})`
+  const row = await db
+    .prepare(`SELECT 1 AS found FROM quizzes WHERE id = ? AND exam_id = ?${subjectSql}`)
+    .bind(id, scope.examId, ...(scope.subjects.includes("*") ? [] : scope.subjects))
+    .first<{ found: number }>()
+  return Boolean(row)
 }
 
 export type DraftForReshuffle = {
@@ -258,16 +277,11 @@ export type DraftForReshuffle = {
 }
 
 export async function getDraftForReshuffle(db: D1Database, id: string): Promise<DraftForReshuffle | null> {
-  const row = await db
-    .prepare(
-      "SELECT status, type, set_count, standalone_count, difficulty_mix, topics, timing_policy, slack_sec, selection_mode FROM quizzes WHERE id = ?"
-    )
-    .bind(id)
-    .first<
-      Pick<QuizRow, "status" | "type" | "set_count" | "standalone_count" | "difficulty_mix" | "topics" | "timing_policy" | "slack_sec"> & {
-        selection_mode: "auto" | "manual"
-      }
-    >()
+  const row = await db.prepare("SELECT status, type, set_count, standalone_count, difficulty_mix, topics, timing_policy, slack_sec, selection_mode FROM quizzes WHERE id = ?").bind(id).first<
+    Pick<QuizRow, "status" | "type" | "set_count" | "standalone_count" | "difficulty_mix" | "topics" | "timing_policy" | "slack_sec"> & {
+      selection_mode: "auto" | "manual"
+    }
+  >()
   if (!row) return null
   return {
     status: row.status,
@@ -282,21 +296,14 @@ export async function getDraftForReshuffle(db: D1Database, id: string): Promise<
   }
 }
 
-export async function replaceMembership(
-  db: D1Database,
-  quizId: string,
-  units: QuizUnitDefinition[],
-  questionIds: string[],
-  windowSec: number | null,
-  questionCount: number
-): Promise<void> {
+export async function replaceMembership(db: D1Database, quizId: string, units: QuizUnitDefinition[], questionIds: string[], windowSec: number | null, questionCount: number): Promise<void> {
   const statements = [
     db.prepare("DELETE FROM quiz_questions WHERE quiz_id = ?").bind(quizId),
     db.prepare("DELETE FROM quiz_units WHERE quiz_id = ?").bind(quizId),
     ...units.map((unit) =>
       db
         .prepare("INSERT INTO quiz_units (quiz_id, unit_position, kind, passage_id, time_limit_sec) VALUES (?, ?, ?, ?, ?)")
-        .bind(quizId, unit.unitPosition, unit.kind, unit.passageId, unit.timeLimitSec)
+        .bind(quizId, unit.unitPosition, unit.kind, unit.passageId, unit.timeLimitSec),
     ),
   ]
   let position = 1
@@ -304,25 +311,23 @@ export async function replaceMembership(
     for (let sub = 1; sub <= unit.questionPositions.length; sub++) {
       statements.push(
         db
-          .prepare(
-            "INSERT INTO quiz_questions (quiz_id, question_id, position, unit_position, sub_position) VALUES (?, ?, ?, ?, ?)"
-          )
-          .bind(quizId, questionIds[position - 1], position, unit.unitPosition, sub)
+          .prepare("INSERT INTO quiz_questions (quiz_id, question_id, position, unit_position, sub_position) VALUES (?, ?, ?, ?, ?)")
+          .bind(quizId, questionIds[position - 1], position, unit.unitPosition, sub),
       )
       position++
     }
   }
-  statements.push(
-    db
-      .prepare("UPDATE quizzes SET question_count = ?, unit_count = ?, window_sec = ? WHERE id = ?")
-      .bind(questionCount, units.length, windowSec, quizId)
-  )
+  statements.push(db.prepare("UPDATE quizzes SET question_count = ?, unit_count = ?, window_sec = ? WHERE id = ?").bind(questionCount, units.length, windowSec, quizId))
   await db.batch(statements)
 }
 
 export type QuizForPatch = {
   status: QuizStatus
-  units: { unitPosition: number; kind: QuizUnitDefinition["kind"]; timeLimitSec: number | null }[]
+  units: {
+    unitPosition: number
+    kind: QuizUnitDefinition["kind"]
+    timeLimitSec: number | null
+  }[]
   scheduledAt: number
   joinWindowSec: number | null
   slackSec: number | null
@@ -376,23 +381,14 @@ const SETTINGS_COLUMN_BY_FIELD: Record<string, string> = {
   windowSec: "window_sec",
 }
 
-export async function applySettingsUpdate(
-  db: D1Database,
-  quizId: string,
-  fields: SettingsUpdate,
-  unitTimeLimits: { unitPosition: number; timeLimitSec: number }[]
-): Promise<void> {
+export async function applySettingsUpdate(db: D1Database, quizId: string, fields: SettingsUpdate, unitTimeLimits: { unitPosition: number; timeLimitSec: number }[]): Promise<void> {
   const entries = Object.entries(fields).filter(([, v]) => v !== undefined)
   const setClause = entries.map(([field]) => `${SETTINGS_COLUMN_BY_FIELD[field]} = ?`).join(", ")
   const values = entries.map(([field, v]) => (field === "timingPolicy" ? JSON.stringify(v) : v))
 
   const statements = [db.prepare(`UPDATE quizzes SET ${setClause} WHERE id = ?`).bind(...values, quizId)]
   for (const override of unitTimeLimits) {
-    statements.push(
-      db
-        .prepare("UPDATE quiz_units SET time_limit_sec = ? WHERE quiz_id = ? AND unit_position = ?")
-        .bind(override.timeLimitSec, quizId, override.unitPosition)
-    )
+    statements.push(db.prepare("UPDATE quiz_units SET time_limit_sec = ? WHERE quiz_id = ? AND unit_position = ?").bind(override.timeLimitSec, quizId, override.unitPosition))
   }
   await db.batch(statements)
 }
@@ -436,10 +432,7 @@ export async function getLockSnapshot(db: D1Database, id: string): Promise<LockS
 }
 
 export async function reserveQuizNumber(db: D1Database, id: string): Promise<number | "not_draft"> {
-  const existing = await db
-    .prepare("SELECT quiz_number, status FROM quizzes WHERE id = ?")
-    .bind(id)
-    .first<{ quiz_number: number | null; status: QuizStatus }>()
+  const existing = await db.prepare("SELECT quiz_number, status FROM quizzes WHERE id = ?").bind(id).first<{ quiz_number: number | null; status: QuizStatus }>()
   if (!existing) return "not_draft"
   if (existing.quiz_number !== null) return existing.quiz_number
   if (existing.status !== "draft") return "not_draft"
@@ -450,7 +443,7 @@ export async function reserveQuizNumber(db: D1Database, id: string): Promise<num
         .prepare(
           `UPDATE quizzes
            SET quiz_number = (SELECT COALESCE(MAX(quiz_number), 0) + 1 FROM quizzes)
-           WHERE id = ? AND status = 'draft' AND quiz_number IS NULL`
+           WHERE id = ? AND status = 'draft' AND quiz_number IS NULL`,
         )
         .bind(id)
         .run()
@@ -461,10 +454,7 @@ export async function reserveQuizNumber(db: D1Database, id: string): Promise<num
     } catch {
       // unique collision on quiz_number — another reservation won this number, retry
     }
-    const recheck = await db
-      .prepare("SELECT quiz_number, status FROM quizzes WHERE id = ?")
-      .bind(id)
-      .first<{ quiz_number: number | null; status: QuizStatus }>()
+    const recheck = await db.prepare("SELECT quiz_number, status FROM quizzes WHERE id = ?").bind(id).first<{ quiz_number: number | null; status: QuizStatus }>()
     if (recheck?.quiz_number !== null && recheck?.quiz_number !== undefined) return recheck.quiz_number
     if (recheck?.status !== "draft") return "not_draft"
   }
@@ -472,18 +462,12 @@ export async function reserveQuizNumber(db: D1Database, id: string): Promise<num
 }
 
 export async function publishSchedule(db: D1Database, id: string, quizNumber: number, roomCode: string): Promise<boolean> {
-  const result = await db
-    .prepare("UPDATE quizzes SET room_code = ?, status = 'scheduled' WHERE id = ? AND status = 'draft' AND quiz_number = ?")
-    .bind(roomCode, id, quizNumber)
-    .run()
+  const result = await db.prepare("UPDATE quizzes SET room_code = ?, status = 'scheduled' WHERE id = ? AND status = 'draft' AND quiz_number = ?").bind(roomCode, id, quizNumber).run()
   return result.meta.changes === 1
 }
 
 export async function cancelQuiz(db: D1Database, id: string): Promise<{ ok: true } | { ok: false; reason: "not_found" | "conflict" }> {
-  const result = await db
-    .prepare("UPDATE quizzes SET status = 'cancelled' WHERE id = ? AND status IN ('draft', 'scheduled', 'open')")
-    .bind(id)
-    .run()
+  const result = await db.prepare("UPDATE quizzes SET status = 'cancelled' WHERE id = ? AND status IN ('draft', 'scheduled', 'open')").bind(id).run()
   if (result.meta.changes === 1) return { ok: true }
   const exists = await db.prepare("SELECT id FROM quizzes WHERE id = ?").bind(id).first()
   return { ok: false, reason: exists ? "conflict" : "not_found" }
@@ -507,7 +491,7 @@ async function findDueQuizIds(db: D1Database, now: number, windowMs: number, kin
       `SELECT id, scheduled_at FROM quizzes
        WHERE status IN ('scheduled', 'open') AND scheduled_at - ? <= ?
          AND NOT EXISTS (SELECT 1 FROM telegram_posts WHERE quiz_id = quizzes.id AND kind = ?)
-       ORDER BY scheduled_at ASC, id ASC LIMIT ?`
+       ORDER BY scheduled_at ASC, id ASC LIMIT ?`,
     )
     .bind(windowMs, now, kind, limit)
     .all<DueCandidateRow>()
@@ -515,18 +499,15 @@ async function findDueQuizIds(db: D1Database, now: number, windowMs: number, kin
 }
 
 async function buildAnnouncePayload(db: D1Database, quizId: string, includeRoomCode: boolean): Promise<Omit<DueAnnounceQuiz, "quizId" | "kind"> | null> {
-  const row = await db
-    .prepare("SELECT title, scheduled_at, ends_at, question_count, unit_count, window_sec, room_code FROM quizzes WHERE id = ?")
-    .bind(quizId)
-    .first<{
-      title: string
-      scheduled_at: number
-      ends_at: number | null
-      question_count: number | null
-      unit_count: number | null
-      window_sec: number | null
-      room_code: string | null
-    }>()
+  const row = await db.prepare("SELECT title, scheduled_at, ends_at, question_count, unit_count, window_sec, room_code FROM quizzes WHERE id = ?").bind(quizId).first<{
+    title: string
+    scheduled_at: number
+    ends_at: number | null
+    question_count: number | null
+    unit_count: number | null
+    window_sec: number | null
+    room_code: string | null
+  }>()
   if (!row || row.ends_at === null || row.question_count === null || row.unit_count === null || row.window_sec === null) return null
 
   const { results } = await db.prepare("SELECT kind, time_limit_sec FROM quiz_units WHERE quiz_id = ?").bind(quizId).all<{ kind: UnitKind; time_limit_sec: number | null }>()
@@ -535,14 +516,21 @@ async function buildAnnouncePayload(db: D1Database, quizId: string, includeRoomC
     if (unit.time_limit_sec === null) continue
     const existing = byKind.get(unit.kind)
     if (!existing) {
-      byKind.set(unit.kind, { count: 1, minTimeSec: unit.time_limit_sec, maxTimeSec: unit.time_limit_sec })
+      byKind.set(unit.kind, {
+        count: 1,
+        minTimeSec: unit.time_limit_sec,
+        maxTimeSec: unit.time_limit_sec,
+      })
     } else {
       existing.count++
       existing.minTimeSec = Math.min(existing.minTimeSec, unit.time_limit_sec)
       existing.maxTimeSec = Math.max(existing.maxTimeSec, unit.time_limit_sec)
     }
   }
-  const timingSummary = [...byKind.entries()].map(([kind, agg]) => ({ kind, ...agg }))
+  const timingSummary = [...byKind.entries()].map(([kind, agg]) => ({
+    kind,
+    ...agg,
+  }))
 
   return {
     title: row.title,
@@ -565,7 +553,11 @@ async function buildAnnouncePayload(db: D1Database, quizId: string, includeRoomC
 // Only genuinely notify-worthy candidates are returned (an 'open' post was actually sent) so a
 // silently-cancelled quiz — no 'open' post ever sent — never shows up as due, forever, on every
 // tick.
-export type DueCancelledNotification = { quizId: string; title: string; scheduledAt: number }
+export type DueCancelledNotification = {
+  quizId: string
+  title: string
+  scheduledAt: number
+}
 
 export async function listDueCancelledNotifications(db: D1Database, limit: number): Promise<DueCancelledNotification[]> {
   const { results } = await db
@@ -574,11 +566,15 @@ export async function listDueCancelledNotifications(db: D1Database, limit: numbe
        WHERE q.status = 'cancelled'
          AND EXISTS (SELECT 1 FROM telegram_posts WHERE quiz_id = q.id AND kind = 'open' AND status = 'sent')
          AND NOT EXISTS (SELECT 1 FROM telegram_posts WHERE quiz_id = q.id AND kind = 'cancelled')
-       ORDER BY q.scheduled_at ASC, q.id ASC LIMIT ?`
+       ORDER BY q.scheduled_at ASC, q.id ASC LIMIT ?`,
     )
     .bind(limit)
     .all<{ id: string; title: string; scheduled_at: number }>()
-  return results.map((r) => ({ quizId: r.id, title: r.title, scheduledAt: r.scheduled_at }))
+  return results.map((r) => ({
+    quizId: r.id,
+    title: r.title,
+    scheduledAt: r.scheduled_at,
+  }))
 }
 
 export async function listDueAnnounce(db: D1Database, now: number, limit: number): Promise<DueAnnounceQuiz[]> {
@@ -608,6 +604,7 @@ export async function listDueAnnounce(db: D1Database, now: number, limit: number
 
 export type TemplateRow = {
   id: string
+  examId: string
   name: string
   type: QuizType
   setCount: number | null // lr, and the RC portion of verbal; null for quant
@@ -624,14 +621,19 @@ export type TemplateRow = {
   createdBy: string
 }
 
-export async function getActiveTemplates(db: D1Database): Promise<TemplateRow[]> {
+export async function getActiveTemplates(db: D1Database, scope?: { examId: string; subjects: string[] }): Promise<TemplateRow[]> {
+  const subjectSql = !scope || scope.subjects.includes("*") ? "" : ` AND type IN (${scope.subjects.map(() => "?").join(", ")})`
+  const examSql = scope ? ` AND exam_id = ?${subjectSql}` : ""
+  const params = scope ? [scope.examId, ...(scope.subjects.includes("*") ? [] : scope.subjects)] : []
   const { results } = await db
     .prepare(
-      `SELECT id, name, type, set_count, standalone_count, difficulty_mix, topics, timing_policy, slack_sec, join_window_sec, marks_correct, marks_wrong, seat_cap, rrule, created_by
-       FROM quiz_templates WHERE active = 1`
+      `SELECT id, exam_id, name, type, set_count, standalone_count, difficulty_mix, topics, timing_policy, slack_sec, join_window_sec, marks_correct, marks_wrong, seat_cap, rrule, created_by
+       FROM quiz_templates WHERE active = 1${examSql}`,
     )
+    .bind(...params)
     .all<{
       id: string
+      exam_id: string
       name: string
       type: QuizType
       set_count: number | null
@@ -649,6 +651,7 @@ export async function getActiveTemplates(db: D1Database): Promise<TemplateRow[]>
     }>()
   return results.map((r) => ({
     id: r.id,
+    examId: r.exam_id,
     name: r.name,
     type: r.type,
     setCount: r.set_count,
@@ -674,6 +677,7 @@ export async function getActiveTemplates(db: D1Database): Promise<TemplateRow[]>
 
 type TemplateColumnRow = {
   id: string
+  exam_id: string
   name: string
   type: QuizType
   set_count: number | null
@@ -712,6 +716,7 @@ function toTemplateSummary(row: TemplateColumnRow): TemplateSummary {
 
 export type TemplateInsert = {
   id: string
+  examId?: string
   name: string
   type: QuizType
   setCount: number | null
@@ -731,11 +736,12 @@ export type TemplateInsert = {
 export async function insertTemplateRow(db: D1Database, input: TemplateInsert): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO quiz_templates (id, name, type, set_count, standalone_count, difficulty_mix, topics, timing_policy, slack_sec, join_window_sec, marks_correct, marks_wrong, seat_cap, rrule, active, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
+      `INSERT INTO quiz_templates (id, exam_id, name, type, set_count, standalone_count, difficulty_mix, topics, timing_policy, slack_sec, join_window_sec, marks_correct, marks_wrong, seat_cap, rrule, active, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
     )
     .bind(
       input.id,
+      input.examId ?? "cat",
       input.name,
       input.type,
       input.setCount,
@@ -749,21 +755,42 @@ export async function insertTemplateRow(db: D1Database, input: TemplateInsert): 
       input.marksWrong,
       input.seatCap,
       input.rrule,
-      input.createdBy
+      input.createdBy,
     )
     .run()
 }
 
-export async function getTemplateSummaryById(db: D1Database, id: string): Promise<TemplateSummary | null> {
-  const row = await db.prepare("SELECT * FROM quiz_templates WHERE id = ?").bind(id).first<TemplateColumnRow>()
+function templateScopeClause(scope?: { examId: string; subjects: string[] }): {
+  sql: string
+  params: string[]
+} {
+  if (!scope) return { sql: "", params: [] }
+  const subjects = scope.subjects.includes("*") ? [] : scope.subjects
+  return {
+    sql: ` AND exam_id = ?${subjects.length ? ` AND type IN (${subjects.map(() => "?").join(", ")})` : ""}`,
+    params: [scope.examId, ...subjects],
+  }
+}
+
+export async function getTemplateSummaryById(db: D1Database, id: string, scope?: { examId: string; subjects: string[] }): Promise<TemplateSummary | null> {
+  const scoped = templateScopeClause(scope)
+  const row = await db
+    .prepare(`SELECT * FROM quiz_templates WHERE id = ?${scoped.sql}`)
+    .bind(id, ...scoped.params)
+    .first<TemplateColumnRow>()
   return row ? toTemplateSummary(row) : null
 }
 
-export async function listTemplatesPage(db: D1Database, limit: number, offset: number): Promise<{ items: TemplateSummary[]; total: number }> {
-  const totalRow = await db.prepare("SELECT COUNT(*) AS total FROM quiz_templates").first<{ total: number }>()
+export async function listTemplatesPage(db: D1Database, limit: number, offset: number, scope?: { examId: string; subjects: string[] }): Promise<{ items: TemplateSummary[]; total: number }> {
+  const scoped = templateScopeClause(scope)
+  const where = scoped.sql ? `WHERE ${scoped.sql.slice(5)}` : ""
+  const totalRow = await db
+    .prepare(`SELECT COUNT(*) AS total FROM quiz_templates ${where}`)
+    .bind(...scoped.params)
+    .first<{ total: number }>()
   const { results } = await db
-    .prepare("SELECT * FROM quiz_templates ORDER BY rowid DESC LIMIT ? OFFSET ?")
-    .bind(limit, offset)
+    .prepare(`SELECT * FROM quiz_templates ${where} ORDER BY rowid DESC LIMIT ? OFFSET ?`)
+    .bind(...scoped.params, limit, offset)
     .all<TemplateColumnRow>()
   return { items: results.map(toTemplateSummary), total: totalRow?.total ?? 0 }
 }
@@ -800,18 +827,24 @@ const TEMPLATE_COLUMN_BY_FIELD: Record<string, string> = {
   rrule: "rrule",
 }
 
-export async function updateTemplateRow(db: D1Database, id: string, fields: TemplateFieldUpdate): Promise<void> {
+export async function updateTemplateRow(db: D1Database, id: string, fields: TemplateFieldUpdate, scope?: { examId: string; subjects: string[] }): Promise<void> {
   const entries = Object.entries(fields).filter(([, v]) => v !== undefined)
   if (entries.length === 0) return
   const setClause = entries.map(([field]) => `${TEMPLATE_COLUMN_BY_FIELD[field]} = ?`).join(", ")
-  const values = entries.map(([field, v]) =>
-    field === "difficultyMix" || field === "topics" || field === "timingPolicy" ? JSON.stringify(v) : v
-  )
-  await db.prepare(`UPDATE quiz_templates SET ${setClause} WHERE id = ?`).bind(...values, id).run()
+  const values = entries.map(([field, v]) => (field === "difficultyMix" || field === "topics" || field === "timingPolicy" ? JSON.stringify(v) : v))
+  const scoped = templateScopeClause(scope)
+  await db
+    .prepare(`UPDATE quiz_templates SET ${setClause} WHERE id = ?${scoped.sql}`)
+    .bind(...values, id, ...scoped.params)
+    .run()
 }
 
-export async function deactivateTemplateRow(db: D1Database, id: string): Promise<boolean> {
-  const result = await db.prepare("UPDATE quiz_templates SET active = 0 WHERE id = ? AND active = 1").bind(id).run()
+export async function deactivateTemplateRow(db: D1Database, id: string, scope?: { examId: string; subjects: string[] }): Promise<boolean> {
+  const scoped = templateScopeClause(scope)
+  const result = await db
+    .prepare(`UPDATE quiz_templates SET active = 0 WHERE id = ? AND active = 1${scoped.sql}`)
+    .bind(id, ...scoped.params)
+    .run()
   return result.meta.changes === 1
 }
 

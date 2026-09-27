@@ -15,6 +15,7 @@ import type {
   Difficulty,
   QuestionFormat,
   CurrentUser,
+  ExamId,
   DrawRequest,
   QuestionFull,
   ServedUnit,
@@ -25,7 +26,7 @@ import type {
   LeaderboardRow,
   WeeklyBoardRow,
   MaterializationFailure,
-} from './contracts'
+} from "./contracts"
 
 // ============================================================================
 // Shared error shape (documented here, not re-exported per route)
@@ -100,8 +101,8 @@ export type PassageSummary = {
   id: string
   type: QuizType
   topic: string
-  title: string | null   // nullable — the CSV passage-row format carries no title column
-                          // (COUNCIL_FINDINGS.md #31)
+  title: string | null // nullable — the CSV passage-row format carries no title column
+  // (COUNCIL_FINDINGS.md #31)
   bodyMd: string
   imageUrl: string | null
   source: string | null
@@ -110,10 +111,10 @@ export type PassageSummary = {
 
 export type ImportCounts = {
   questions: number
-  passages: number                              // total passage rows — a passage row isn't a
-                                                  // `questions` row, so it's never inside byFormat
+  passages: number // total passage rows — a passage row isn't a
+  // `questions` row, so it's never inside byFormat
   byType: Record<QuizType, number>
-  byFormat: Record<QuestionFormat, number>        // mcq/tita only, by design (COUNCIL_FINDINGS.md #39)
+  byFormat: Record<QuestionFormat, number> // mcq/tita only, by design (COUNCIL_FINDINGS.md #39)
 }
 
 export type PassageGroupSummary = { passageId: string; size: number }
@@ -135,11 +136,28 @@ export type LogoutResponse = { success: true }
 export type GetMeResponse = CurrentUser
 
 // GET /api/admin/users — no body; roster is not one of the four named pagination routes
-export type AdminUserSummary = CurrentUser & { email: string; createdAt: number }
+export type AdminScopeSummary = { examId: ExamId; subjects: string[] }
+export type AdminUserSummary = CurrentUser & {
+  email: string
+  createdAt: number
+  registeredExams: ExamId[]
+  adminScopes: AdminScopeSummary[]
+  blockedAt: number | null
+}
 export type AdminListUsersResponse = { users: AdminUserSummary[] }
 
 export type SetUserRoleRequest = { role: Role }
 export type SetUserRoleResponse = AdminUserSummary
+export type SelectExamRequest = { examId: ExamId }
+export type SelectExamResponse = CurrentUser
+export type SetUserAccessRequest = {
+  role: "student" | "admin"
+  examId?: ExamId
+  subjects?: string[]
+}
+export type SetUserAccessResponse = AdminUserSummary
+export type SetUserBlockedRequest = { blocked: boolean }
+export type SetUserBlockedResponse = AdminUserSummary
 
 // ============================================================================
 // BANK — BANK.md §5
@@ -182,20 +200,7 @@ export type ListTopicsResponse = { topics: string[] }
 export type GetQuestionResponse = QuestionFull
 
 export type UpdateQuestionRequest = Partial<
-  Pick<
-    QuestionFull,
-    | 'topic'
-    | 'subtopic'
-    | 'difficulty'
-    | 'bodyMd'
-    | 'optionA'
-    | 'optionB'
-    | 'optionC'
-    | 'optionD'
-    | 'numericTolerance'
-    | 'explanationMd'
-    | 'source'
-  >
+  Pick<QuestionFull, "topic" | "subtopic" | "difficulty" | "bodyMd" | "optionA" | "optionB" | "optionC" | "optionD" | "numericTolerance" | "explanationMd" | "source">
 >
 // Deliberately excludes correctOption, numericAnswer, and the used-question identity — BANK.md §6:
 // those freeze forever once a question is used. optionA..D are type-permitted here (still
@@ -243,11 +248,17 @@ export type ListQuizzesResponse = PageResponse<QuizAdminSummary>
 // questionCount/difficultyMix are derived server-side from what was actually picked
 // (QUIZZING.md §4, "manual selection").
 export type CreateQuizDraftRequest =
-  | (DrawRequest & { title: string; scheduledAt: number; mode?: 'auto' })
-  | { title: string; scheduledAt: number; type: QuizType; mode: 'manual'; questionIds: string[] }
+  | (DrawRequest & { title: string; scheduledAt: number; mode?: "auto" })
+  | {
+      title: string
+      scheduledAt: number
+      type: QuizType
+      mode: "manual"
+      questionIds: string[]
+    }
 export type CreateQuizDraftResponse = {
   quizId: string
-  status: 'draft'
+  status: "draft"
   questionCount: number
   unitCount: number
   units: QuizUnitDefinition[]
@@ -266,9 +277,7 @@ export type ReshuffleQuizResponse = {
 // POST /api/admin/quizzes/:id/lock — no body. The first lock attempt may reserve quizNumber
 // internally because BANK requires it while claiming. Draft responses keep it hidden until
 // roomCode is assigned and scheduling succeeds; abandoned reservations may leave number gaps.
-export type LockQuizResponse =
-  | { locked: true; roomCode: string; quizNumber: number }
-  | { locked: false; requestedCount: number; claimedCount: number }
+export type LockQuizResponse = { locked: true; roomCode: string; quizNumber: number } | { locked: false; requestedCount: number; claimedCount: number }
 
 export type UpdateQuizParamsRequest = Partial<{
   title: string
@@ -353,7 +362,11 @@ export type DeactivateTemplateResponse = TemplateSummary
 // runs (src/services/quiz-materializer.ts), on demand: local dev has no way to trigger Cloudflare
 // Cron Triggers (wrangler dev doesn't fire `scheduled`), and production admins need a way to
 // materialize a due occurrence without waiting for the next hourly tick.
-export type MaterializeTemplatesNowResponse = { created: number; failed: number; failures: MaterializationFailure[] }
+export type MaterializeTemplatesNowResponse = {
+  created: number
+  failed: number
+  failures: MaterializationFailure[]
+}
 
 // ============================================================================
 // QUIZZING — the run (QUIZZING.md §5)
@@ -400,8 +413,13 @@ export type QuizMeta = {
 
 // serverNow is refreshed on every response; immutable unit timestamps never restart on retry.
 export type PlayState =
-  | { status: 'active'; serverNow: number; unit: ServedUnit }
-  | { status: 'finished'; serverNow: number; totalScore: number; answeredCount: number }
+  | { status: "active"; serverNow: number; unit: ServedUnit }
+  | {
+      status: "finished"
+      serverNow: number
+      totalScore: number
+      answeredCount: number
+    }
 
 // POST /api/quizzes/:code/join. Existing participants resume even after admission closes.
 export type JoinQuizResponse = { meta: QuizMeta; state: PlayState }
@@ -413,7 +431,7 @@ export type CurrentUnitResponse = { meta: QuizMeta; state: PlayState }
 // entries may be 'unanswered'. Never accept an answer position from another unit.
 export type SubmitUnitRequest = {
   submissionId: string
-  reason: 'complete' | 'timeout'
+  reason: "complete" | "timeout"
   answers: UnitAnswer[]
 }
 export type SubmitUnitResponse = {
@@ -445,13 +463,13 @@ export type LeaderboardRowView = LeaderboardRow & { isOwnRow: boolean }
 export type LeaderboardResponse = {
   participantCount: number
   boardComputedAt: number
-  truncated: boolean   // true whenever the full board has more entries than `rows` contains
+  truncated: boolean // true whenever the full board has more entries than `rows` contains
   rows: LeaderboardRowView[]
 }
 
 export type McqDistribution = {
   participantCount: number
-  optionCounts: Record<'A' | 'B' | 'C' | 'D', number>
+  optionCounts: Record<"A" | "B" | "C" | "D", number>
   notAnsweredCount: number
 }
 
@@ -459,22 +477,8 @@ export type QuestionReviewRow = {
   position: number
   unitPosition: number
   subPosition: number
-  outcome: 'correct' | 'wrong' | 'skipped' | 'unanswered' | 'not_reached'
-  question: Pick<
-    QuestionFull,
-    | 'bodyMd'
-    | 'imageUrl'
-    | 'format'
-    | 'optionA'
-    | 'optionB'
-    | 'optionC'
-    | 'optionD'
-    | 'correctOption'
-    | 'numericAnswer'
-    | 'numericTolerance'
-    | 'explanationMd'
-    | 'passage'
-  >
+  outcome: "correct" | "wrong" | "skipped" | "unanswered" | "not_reached"
+  question: Pick<QuestionFull, "bodyMd" | "imageUrl" | "format" | "optionA" | "optionB" | "optionC" | "optionD" | "correctOption" | "numericAnswer" | "numericTolerance" | "explanationMd" | "passage">
   // null when no final answer row exists. Unit runtime state distinguishes timeout
   // from an unreached unit; absence alone does not mean the question was never seen.
   yourAnswer: {
@@ -497,7 +501,10 @@ export type UnitReviewTiming = {
   elapsedMs: number | null
   roomAvgElapsedMs: number | null // reached, finalized units only; counted once per unit
 }
-export type ReviewResponse = { rows: QuestionReviewRow[]; units: UnitReviewTiming[] }
+export type ReviewResponse = {
+  rows: QuestionReviewRow[]
+  units: UnitReviewTiming[]
+}
 
 export type HistoryEntry = {
   quizId: string
@@ -514,20 +521,20 @@ export type HistoryResponse = PageResponse<HistoryEntry>
 
 export type WeeklyBoardRequest = PageRequest & {
   weekStart?: string
-  type?: QuizType | 'overall'
+  type?: QuizType | "overall"
 }
 export type WeeklyBoardResponse = PageResponse<WeeklyBoardRow> & {
   weekStart: string
-  type: QuizType | 'overall'
+  type: QuizType | "overall"
 }
 
 export type MonthlyBoardRequest = PageRequest & {
   monthStart?: string
-  type?: QuizType | 'overall'
+  type?: QuizType | "overall"
 }
 export type MonthlyBoardResponse = PageResponse<WeeklyBoardRow> & {
   monthStart: string
-  type: QuizType | 'overall'
+  type: QuizType | "overall"
 }
 
 // ============================================================================
@@ -563,5 +570,10 @@ export type AdminReportResponse = {
   quizId: string
   participants: PageResponse<AdminReportParticipantRow>
   questions: AdminReportQuestionRow[]
-  units: { unitPosition: number; completedCount: number; timedOutCount: number; avgElapsedMs: number | null }[]
+  units: {
+    unitPosition: number
+    completedCount: number
+    timedOutCount: number
+    avgElapsedMs: number | null
+  }[]
 }

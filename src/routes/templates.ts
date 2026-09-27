@@ -10,15 +10,20 @@ import type { CreateTemplateRequest, ListTemplatesResponse, MaterializeTemplates
 import { createTemplate, deactivateTemplate, listTemplates, patchTemplate, type TemplateDeps } from "../services/templates"
 import { materializeTemplates } from "../services/quiz-materializer"
 import { createBankContract } from "../db/bank"
-import { currentUser, requireRole } from "../middleware/auth"
+import { currentAdminScope, currentUser, requireAdminScope } from "../middleware/auth"
 
 type Env = { Bindings: Bindings; Variables: Variables }
 
 const templates = new Hono<Env>()
-templates.use("*", requireRole("admin"))
+templates.use("*", requireAdminScope)
 
 function templateDeps(c: Context<Env>): TemplateDeps {
-  return { db: c.env.DB, now: () => Date.now() }
+  return { db: c.env.DB, now: () => Date.now(), scope: currentAdminScope(c) }
+}
+
+function canManageType(c: Context<Env>, type: QuizType): boolean {
+  const subjects = currentAdminScope(c).subjects
+  return subjects.includes("*") || subjects.includes(type)
 }
 
 function parsePaginationParam(raw: string | undefined, fallback: number): number | "invalid" {
@@ -95,7 +100,12 @@ templates.get("/", async (c) => {
     return c.json({ message: "Invalid pagination parameters" }, 400)
   }
   const { items, total } = await listTemplates(templateDeps(c), limitRaw, offsetRaw)
-  const body: ListTemplatesResponse = { items, total, limit: limitRaw, offset: offsetRaw }
+  const body: ListTemplatesResponse = {
+    items,
+    total,
+    limit: limitRaw,
+    offset: offsetRaw,
+  }
   return c.json(body, 200)
 })
 
@@ -133,6 +143,9 @@ templates.post("/", async (c) => {
   }
   const error = validateCreateBody(body)
   if (error) return c.json({ message: error }, 400)
+  if (!canManageType(c, (body as CreateTemplateRequest).type)) {
+    return c.json({ message: "Insufficient permissions" }, 403)
+  }
 
   const result = await createTemplate(templateDeps(c), currentUser(c).id, body as CreateTemplateRequest)
   if (result.kind === "invalid") return c.json({ message: "Invalid template" }, 400)
@@ -146,11 +159,20 @@ templates.post("/", async (c) => {
 // escape hatch if an admin doesn't want to wait for the next hourly tick.
 templates.post("/materialize-now", async (c) => {
   const result = await materializeTemplates(
-    { db: c.env.DB, bank: createBankContract(c.env.DB), random: () => Math.random() },
+    {
+      db: c.env.DB,
+      bank: createBankContract(c.env.DB, currentAdminScope(c)),
+      random: () => Math.random(),
+      scope: currentAdminScope(c),
+    },
     MATERIALIZE_LOOKAHEAD_DAYS,
-    Date.now()
+    Date.now(),
   )
-  const body: MaterializeTemplatesNowResponse = { created: result.quizIds.length, failed: result.failures.length, failures: result.failures }
+  const body: MaterializeTemplatesNowResponse = {
+    created: result.quizIds.length,
+    failed: result.failures.length,
+    failures: result.failures,
+  }
   return c.json(body, 200)
 })
 

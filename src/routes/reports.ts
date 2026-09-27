@@ -4,13 +4,21 @@ import { Hono } from "hono"
 import type { Context } from "hono"
 import type { Bindings, Variables } from "../core/config"
 import { DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT } from "../core/config"
-import { requireRole } from "../middleware/auth"
+import { currentAdminScope, requireAdminScope } from "../middleware/auth"
+import { createBankContract } from "../db/bank"
+import { quizIsInScope } from "../db/quizzes"
 import { getReport, type ResultsDeps } from "../services/quiz-results"
 
 type Env = { Bindings: Bindings; Variables: Variables }
 
 function resultsDeps(c: Context<Env>): ResultsDeps {
-  return { db: c.env.DB, kv: c.env.CACHE, bank: c.get("bank"), now: () => Date.now(), onQuizClosed: c.get("onQuizClosed") }
+  return {
+    db: c.env.DB,
+    kv: c.env.CACHE,
+    bank: createBankContract(c.env.DB, currentAdminScope(c)),
+    now: () => Date.now(),
+    onQuizClosed: c.get("onQuizClosed"),
+  }
 }
 
 function parsePaginationParam(raw: string | undefined, fallback: number): number | "invalid" {
@@ -20,10 +28,13 @@ function parsePaginationParam(raw: string | undefined, fallback: number): number
 }
 
 export const reports = new Hono<Env>()
-reports.use("*", requireRole("admin"))
+reports.use("*", requireAdminScope)
 
 reports.get("/:id/report", async (c) => {
   const quizId = c.req.param("id")
+  if (!(await quizIsInScope(c.env.DB, quizId, currentAdminScope(c)))) {
+    return c.json({ message: "Quiz not found" }, 404)
+  }
   const limit = parsePaginationParam(c.req.query("limit"), DEFAULT_PAGE_LIMIT)
   const offset = parsePaginationParam(c.req.query("offset"), 0)
   if (limit === "invalid" || offset === "invalid" || limit < 1 || limit > MAX_PAGE_LIMIT || offset < 0) {

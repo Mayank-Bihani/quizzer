@@ -125,7 +125,16 @@ async function scheduled(controller: ScheduledController, env: Bindings): Promis
     const now = Date.now()
     await runMaterializePass({
       materializeTemplates: (days, materializeNow) =>
-        materializeTemplates({ db: env.DB, bank: createBankContract(env.DB), random: () => Math.random() }, days, materializeNow),
+        materializeTemplates(
+          {
+            db: env.DB,
+            bank: createBankContract(env.DB),
+            bankForExam: (examId) => createBankContract(env.DB, { examId, subjects: ["*"] }),
+            random: () => Math.random(),
+          },
+          days,
+          materializeNow,
+        ),
       now: () => now,
       telegram: env.TELEGRAM_ENABLED === "true" && env.TELEGRAM_BOT_TOKEN ? createTelegramSender(env.TELEGRAM_BOT_TOKEN) : null,
       email: env.ALERT_EMAIL && env.EMAIL_ALERT_ADDRESS ? createEmailSender(env.ALERT_EMAIL, env.EMAIL_ALERT_ADDRESS) : null,
@@ -145,7 +154,13 @@ async function scheduled(controller: ScheduledController, env: Bindings): Promis
 
   if (controller.cron !== MINUTE_TICK_CRON) return
 
-  const runDeps: RunDeps = { db: env.DB, kv: env.CACHE, bank: createBankContract(env.DB), now: () => Date.now(), hash: sha256Hex }
+  const runDeps: RunDeps = {
+    db: env.DB,
+    kv: env.CACHE,
+    bank: createBankContract(env.DB),
+    now: () => Date.now(),
+    hash: sha256Hex,
+  }
   const fixedNow = (now: number): RunDeps => ({ ...runDeps, now: () => now })
 
   const schedulerDeps: SchedulerDeps = {
@@ -163,8 +178,19 @@ async function scheduled(controller: ScheduledController, env: Bindings): Promis
   await runPreparePass(schedulerDeps)
   await runFailureAlertsPass(schedulerDeps)
   await runClosePass(schedulerDeps, createCloseQuiz(env.DB, env.CACHE, createOnQuizClosed(telegram)))
-  await runAnnouncePass({ listDueAnnounce: (now, limit) => listDueAnnounce(env.DB, now, limit), now: () => Date.now() }, telegram)
-  await runCancelledNotifyPass({ listDueCancelledNotifications: (limit) => listDueCancelledNotifications(env.DB, limit) }, telegram)
+  await runAnnouncePass(
+    {
+      listDueAnnounce: (now, limit) => listDueAnnounce(env.DB, now, limit),
+      now: () => Date.now(),
+    },
+    telegram,
+  )
+  await runCancelledNotifyPass(
+    {
+      listDueCancelledNotifications: (limit) => listDueCancelledNotifications(env.DB, limit),
+    },
+    telegram,
+  )
 }
 
 export default Object.assign(app, { scheduled })

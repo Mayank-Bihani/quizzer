@@ -10,15 +10,27 @@ import { unansweredCountForClosure } from "../services/quiz-run"
 // Lifecycle / eligibility
 // ============================================================================
 
-export type QuizLifecycle = { status: QuizStatus; endsAt: number | null; windowSec: number | null; boardComputedAt: number | null }
+export type QuizLifecycle = {
+  status: QuizStatus
+  endsAt: number | null
+  windowSec: number | null
+  boardComputedAt: number | null
+}
 
 export async function getQuizLifecycle(db: D1Database, quizId: string): Promise<QuizLifecycle | null> {
-  const row = await db
-    .prepare("SELECT status, ends_at, window_sec, board_computed_at FROM quizzes WHERE id = ?")
-    .bind(quizId)
-    .first<{ status: QuizStatus; ends_at: number | null; window_sec: number | null; board_computed_at: number | null }>()
+  const row = await db.prepare("SELECT status, ends_at, window_sec, board_computed_at FROM quizzes WHERE id = ?").bind(quizId).first<{
+    status: QuizStatus
+    ends_at: number | null
+    window_sec: number | null
+    board_computed_at: number | null
+  }>()
   if (!row) return null
-  return { status: row.status, endsAt: row.ends_at, windowSec: row.window_sec, boardComputedAt: row.board_computed_at }
+  return {
+    status: row.status,
+    endsAt: row.ends_at,
+    windowSec: row.window_sec,
+    boardComputedAt: row.board_computed_at,
+  }
 }
 
 export function safeCloseAtFor(lifecycle: Pick<QuizLifecycle, "endsAt" | "windowSec">): number | null {
@@ -30,7 +42,11 @@ export function safeCloseAtFor(lifecycle: Pick<QuizLifecycle, "endsAt" | "window
 // Committed board reconstruction — used both by closeQuiz's own idempotent path and by readers
 // ============================================================================
 
-export type FullRankedBoard = { participantCount: number; boardComputedAt: number; ranked: (RankableParticipant & { rank: number })[] }
+export type FullRankedBoard = {
+  participantCount: number
+  boardComputedAt: number
+  ranked: (RankableParticipant & { rank: number })[]
+}
 
 // The full board (every participant, not just top 10) — needed to locate the viewer's own row
 // when they're outside the top 10, and to warm the board cache with something selectTopAndOwn
@@ -41,11 +57,23 @@ export async function getFullRankedBoard(db: D1Database, quizId: string, boardCo
       `SELECT p.user_id, u.name, p.total_score, p.total_time_ms, p.rank FROM participants p
        JOIN users u ON u.id = p.user_id
        WHERE p.quiz_id = ? AND p.rank IS NOT NULL
-       ORDER BY p.rank ASC, p.user_id ASC`
+       ORDER BY p.rank ASC, p.user_id ASC`,
     )
     .bind(quizId)
-    .all<{ user_id: string; name: string; total_score: number; total_time_ms: number; rank: number }>()
-  const ranked = results.map((r) => ({ userId: r.user_id, name: r.name, totalScore: r.total_score, totalTimeMs: r.total_time_ms, rank: r.rank }))
+    .all<{
+      user_id: string
+      name: string
+      total_score: number
+      total_time_ms: number
+      rank: number
+    }>()
+  const ranked = results.map((r) => ({
+    userId: r.user_id,
+    name: r.name,
+    totalScore: r.total_score,
+    totalTimeMs: r.total_time_ms,
+    rank: r.rank,
+  }))
   return { participantCount: ranked.length, boardComputedAt, ranked }
 }
 
@@ -56,11 +84,21 @@ async function readCommittedBoard(db: D1Database, quizId: string, boardComputedA
       `SELECT p.user_id, u.name, p.total_score, p.rank FROM participants p
        JOIN users u ON u.id = p.user_id
        WHERE p.quiz_id = ? AND p.rank IS NOT NULL
-       ORDER BY p.rank ASC, p.user_id ASC LIMIT 10`
+       ORDER BY p.rank ASC, p.user_id ASC LIMIT 10`,
     )
     .bind(quizId)
-    .all<{ user_id: string; name: string; total_score: number; rank: number }>()
-  const top10: LeaderboardRow[] = results.map((r) => ({ rank: r.rank, userId: r.user_id, name: r.name, score: r.total_score }))
+    .all<{
+      user_id: string
+      name: string
+      total_score: number
+      rank: number
+    }>()
+  const top10: LeaderboardRow[] = results.map((r) => ({
+    rank: r.rank,
+    userId: r.user_id,
+    name: r.name,
+    score: r.total_score,
+  }))
   return { participantCount: countRow?.n ?? 0, top10, boardComputedAt }
 }
 
@@ -74,7 +112,11 @@ type ParticipantSnapshotRow = {
   totalScore: number
   totalTimeMs: number
   finished: boolean
-  openUnit: { unitPosition: number; unitStartedAt: number; deadlineAt: number } | null
+  openUnit: {
+    unitPosition: number
+    unitStartedAt: number
+    deadlineAt: number
+  } | null
 }
 
 // One query, not two: reading "unfinished" and "already finished" as separate SELECTs leaves a
@@ -89,7 +131,7 @@ async function getParticipantsSnapshot(db: D1Database, quizId: string): Promise<
        FROM participants p
        JOIN users u ON u.id = p.user_id
        LEFT JOIN participant_units pu ON pu.quiz_id = p.quiz_id AND pu.user_id = p.user_id AND pu.closed_at IS NULL
-       WHERE p.quiz_id = ?`
+       WHERE p.quiz_id = ?`,
     )
     .bind(quizId)
     .all<{
@@ -110,7 +152,11 @@ async function getParticipantsSnapshot(db: D1Database, quizId: string): Promise<
     finished: r.finished_at !== null,
     openUnit:
       r.unit_position !== null && r.unit_started_at !== null && r.deadline_at !== null
-        ? { unitPosition: r.unit_position, unitStartedAt: r.unit_started_at, deadlineAt: r.deadline_at }
+        ? {
+            unitPosition: r.unit_position,
+            unitStartedAt: r.unit_started_at,
+            deadlineAt: r.deadline_at,
+          }
         : null,
   }))
 }
@@ -129,7 +175,11 @@ export async function closeQuizTransaction(db: D1Database, quizId: string, now: 
   const lifecycle = await getQuizLifecycle(db, quizId)
   if (!lifecycle) return { kind: "not_found" }
   if (lifecycle.boardComputedAt !== null) {
-    return { kind: "ok", result: await readCommittedBoard(db, quizId, lifecycle.boardComputedAt), fresh: false }
+    return {
+      kind: "ok",
+      result: await readCommittedBoard(db, quizId, lifecycle.boardComputedAt),
+      fresh: false,
+    }
   }
 
   const safeCloseAt = safeCloseAtFor(lifecycle)
@@ -141,7 +191,13 @@ export async function closeQuizTransaction(db: D1Database, quizId: string, now: 
   if (!meta) return { kind: "not_found" }
 
   const snapshot = await getParticipantsSnapshot(db, quizId)
-  const unfinished = snapshot.filter((p): p is ParticipantSnapshotRow & { openUnit: NonNullable<ParticipantSnapshotRow["openUnit"]> } => !p.finished && p.openUnit !== null)
+  const unfinished = snapshot.filter(
+    (
+      p,
+    ): p is ParticipantSnapshotRow & {
+      openUnit: NonNullable<ParticipantSnapshotRow["openUnit"]>
+    } => !p.finished && p.openUnit !== null,
+  )
   for (const p of unfinished) {
     await settleExpiredUnit(db, {
       quizId,
@@ -164,11 +220,7 @@ export async function closeQuizTransaction(db: D1Database, quizId: string, now: 
   const ranked = assignDenseRanks(allTotals)
 
   const statements = ranked.map((r) => db.prepare("UPDATE participants SET rank = ? WHERE quiz_id = ? AND user_id = ?").bind(r.rank, quizId, r.userId))
-  statements.push(
-    db
-      .prepare(`UPDATE quizzes SET status = 'ended', ended_at = ?, board_computed_at = ? WHERE id = ? AND status = 'open' AND board_computed_at IS NULL`)
-      .bind(now, now, quizId)
-  )
+  statements.push(db.prepare(`UPDATE quizzes SET status = 'ended', ended_at = ?, board_computed_at = ? WHERE id = ? AND status = 'open' AND board_computed_at IS NULL`).bind(now, now, quizId))
   const batchResults = await db.batch(statements)
   const publishResult = batchResults.at(-1)
   if (!publishResult) throw new Error("closeQuizTransaction: batch returned no results")
@@ -176,13 +228,26 @@ export async function closeQuizTransaction(db: D1Database, quizId: string, now: 
   if (publishResult.meta.changes !== 1) {
     const afterRace = await getQuizLifecycle(db, quizId)
     if (afterRace?.boardComputedAt !== null && afterRace?.boardComputedAt !== undefined) {
-      return { kind: "ok", result: await readCommittedBoard(db, quizId, afterRace.boardComputedAt), fresh: false }
+      return {
+        kind: "ok",
+        result: await readCommittedBoard(db, quizId, afterRace.boardComputedAt),
+        fresh: false,
+      }
     }
     return { kind: "not_eligible" }
   }
 
-  const top10: LeaderboardRow[] = ranked.slice(0, 10).map((r) => ({ rank: r.rank, userId: r.userId, name: r.name, score: r.totalScore }))
-  return { kind: "ok", result: { participantCount: allTotals.length, top10, boardComputedAt: now }, fresh: true }
+  const top10: LeaderboardRow[] = ranked.slice(0, 10).map((r) => ({
+    rank: r.rank,
+    userId: r.userId,
+    name: r.name,
+    score: r.totalScore,
+  }))
+  return {
+    kind: "ok",
+    result: { participantCount: allTotals.length, top10, boardComputedAt: now },
+    fresh: true,
+  }
 }
 
 // ============================================================================
@@ -219,17 +284,14 @@ export type ViewerAnswerRow = {
 }
 
 export async function getViewerAnswers(db: D1Database, quizId: string, userId: string): Promise<ViewerAnswerRow[]> {
-  const { results } = await db
-    .prepare("SELECT position, status, chosen_option, numeric_value, is_correct, marks FROM answers WHERE quiz_id = ? AND user_id = ?")
-    .bind(quizId, userId)
-    .all<{
-      position: number
-      status: "answered" | "skipped" | "unanswered"
-      chosen_option: "A" | "B" | "C" | "D" | null
-      numeric_value: number | null
-      is_correct: number | null
-      marks: number
-    }>()
+  const { results } = await db.prepare("SELECT position, status, chosen_option, numeric_value, is_correct, marks FROM answers WHERE quiz_id = ? AND user_id = ?").bind(quizId, userId).all<{
+    position: number
+    status: "answered" | "skipped" | "unanswered"
+    chosen_option: "A" | "B" | "C" | "D" | null
+    numeric_value: number | null
+    is_correct: number | null
+    marks: number
+  }>()
   return results.map((r) => ({
     position: r.position,
     status: r.status,
@@ -240,32 +302,50 @@ export async function getViewerAnswers(db: D1Database, quizId: string, userId: s
   }))
 }
 
-export type ViewerUnitRow = { unitPosition: number; closeReason: UnitCloseReason | null; elapsedMs: number | null }
+export type ViewerUnitRow = {
+  unitPosition: number
+  closeReason: UnitCloseReason | null
+  elapsedMs: number | null
+}
 
 // Every unit this participant ever had a runtime row for, reached or not — the caller derives
 // "not_reached" from a MISSING unitPosition, not from a null field on a present row.
 export async function getViewerUnitTimings(db: D1Database, quizId: string, userId: string): Promise<ViewerUnitRow[]> {
-  const { results } = await db
-    .prepare("SELECT unit_position, close_reason, elapsed_ms FROM participant_units WHERE quiz_id = ? AND user_id = ?")
-    .bind(quizId, userId)
-    .all<{ unit_position: number; close_reason: UnitCloseReason | null; elapsed_ms: number | null }>()
-  return results.map((r) => ({ unitPosition: r.unit_position, closeReason: r.close_reason, elapsedMs: r.elapsed_ms }))
+  const { results } = await db.prepare("SELECT unit_position, close_reason, elapsed_ms FROM participant_units WHERE quiz_id = ? AND user_id = ?").bind(quizId, userId).all<{
+    unit_position: number
+    close_reason: UnitCloseReason | null
+    elapsed_ms: number | null
+  }>()
+  return results.map((r) => ({
+    unitPosition: r.unit_position,
+    closeReason: r.close_reason,
+    elapsedMs: r.elapsed_ms,
+  }))
 }
 
-export type RoomUnitAverage = { unitPosition: number; avgElapsedMs: number | null }
+export type RoomUnitAverage = {
+  unitPosition: number
+  avgElapsedMs: number | null
+}
 
 export async function getRoomUnitAverages(db: D1Database, quizId: string): Promise<RoomUnitAverage[]> {
   const { results } = await db
     .prepare(
       `SELECT unit_position, AVG(elapsed_ms) AS avg_ms FROM participant_units
-       WHERE quiz_id = ? AND closed_at IS NOT NULL GROUP BY unit_position`
+       WHERE quiz_id = ? AND closed_at IS NOT NULL GROUP BY unit_position`,
     )
     .bind(quizId)
     .all<{ unit_position: number; avg_ms: number | null }>()
-  return results.map((r) => ({ unitPosition: r.unit_position, avgElapsedMs: r.avg_ms }))
+  return results.map((r) => ({
+    unitPosition: r.unit_position,
+    avgElapsedMs: r.avg_ms,
+  }))
 }
 
-export type McqTally = { position: number; counts: Record<"A" | "B" | "C" | "D", number> }
+export type McqTally = {
+  position: number
+  counts: Record<"A" | "B" | "C" | "D", number>
+}
 
 // The full participant roster crossed with answered MCQ choices — never a plain GROUP BY over
 // existing answer rows alone, so a missing row still counts toward the denominator via the
@@ -275,10 +355,14 @@ export async function getMcqTallies(db: D1Database, quizId: string): Promise<Mcq
     .prepare(
       `SELECT position, chosen_option, COUNT(*) AS n FROM answers
        WHERE quiz_id = ? AND status = 'answered' AND chosen_option IS NOT NULL
-       GROUP BY position, chosen_option`
+       GROUP BY position, chosen_option`,
     )
     .bind(quizId)
-    .all<{ position: number; chosen_option: "A" | "B" | "C" | "D"; n: number }>()
+    .all<{
+      position: number
+      chosen_option: "A" | "B" | "C" | "D"
+      n: number
+    }>()
 
   const byPosition = new Map<number, Record<"A" | "B" | "C" | "D", number>>()
   for (const row of results) {
@@ -286,7 +370,10 @@ export async function getMcqTallies(db: D1Database, quizId: string): Promise<Mcq
     counts[row.chosen_option] = row.n
     byPosition.set(row.position, counts)
   }
-  return [...byPosition.entries()].map(([position, counts]) => ({ position, counts }))
+  return [...byPosition.entries()].map(([position, counts]) => ({
+    position,
+    counts,
+  }))
 }
 
 // ============================================================================
@@ -306,8 +393,14 @@ export type HistoryRow = {
   participantCount: number
 }
 
-export async function getHistoryPage(db: D1Database, userId: string, limit: number, offset: number): Promise<{ items: HistoryRow[]; total: number }> {
-  const totalRow = await db.prepare("SELECT COUNT(*) AS n FROM participants WHERE user_id = ?").bind(userId).first<{ n: number }>()
+export async function getHistoryPage(db: D1Database, userId: string, limit: number, offset: number, examId?: string): Promise<{ items: HistoryRow[]; total: number }> {
+  const totalRow = await db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM participants p JOIN quizzes q ON q.id = p.quiz_id
+       WHERE p.user_id = ?${examId ? " AND q.exam_id = ?" : ""}`,
+    )
+    .bind(userId, ...(examId ? [examId] : []))
+    .first<{ n: number }>()
   const { results } = await db
     .prepare(
       `SELECT q.id AS quiz_id, q.quiz_number, q.title, q.type, q.scheduled_at, q.board_computed_at,
@@ -315,11 +408,11 @@ export async function getHistoryPage(db: D1Database, userId: string, limit: numb
               (SELECT COUNT(*) FROM participants p2 WHERE p2.quiz_id = q.id) AS participant_count
        FROM participants p
        JOIN quizzes q ON q.id = p.quiz_id
-       WHERE p.user_id = ?
+       WHERE p.user_id = ?${examId ? " AND q.exam_id = ?" : ""}
        ORDER BY q.scheduled_at DESC, q.id DESC
-       LIMIT ? OFFSET ?`
+       LIMIT ? OFFSET ?`,
     )
-    .bind(userId, limit, offset)
+    .bind(userId, ...(examId ? [examId] : []), limit, offset)
     .all<{
       quiz_id: string
       quiz_number: number
@@ -366,12 +459,7 @@ export type AdminReportParticipantRow = {
 }
 
 // Reads the already-finalized participant totals directly — never re-derives counts from answers.
-export async function getAdminReportParticipantsPage(
-  db: D1Database,
-  quizId: string,
-  limit: number,
-  offset: number
-): Promise<{ items: AdminReportParticipantRow[]; total: number }> {
+export async function getAdminReportParticipantsPage(db: D1Database, quizId: string, limit: number, offset: number): Promise<{ items: AdminReportParticipantRow[]; total: number }> {
   const totalRow = await db.prepare("SELECT COUNT(*) AS n FROM participants WHERE quiz_id = ?").bind(quizId).first<{ n: number }>()
   const { results } = await db
     .prepare(
@@ -380,7 +468,7 @@ export async function getAdminReportParticipantsPage(
        JOIN users u ON u.id = p.user_id
        WHERE p.quiz_id = ?
        ORDER BY (CASE WHEN p.rank IS NULL THEN 1 ELSE 0 END) ASC, p.rank ASC, p.seat_no ASC, p.user_id ASC
-       LIMIT ? OFFSET ?`
+       LIMIT ? OFFSET ?`,
     )
     .bind(quizId, limit, offset)
     .all<{
@@ -439,10 +527,18 @@ export async function getAdminReportQuestions(db: D1Database, quizId: string): P
        LEFT JOIN answers a ON a.quiz_id = qq.quiz_id AND a.position = qq.position
        WHERE qq.quiz_id = ?
        GROUP BY qq.position, qq.unit_position, qq.sub_position, qq.question_id
-       ORDER BY qq.position ASC`
+       ORDER BY qq.position ASC`,
     )
     .bind(quizId)
-    .all<{ position: number; unit_position: number; sub_position: number; question_id: string; correct_count: number; wrong_count: number; skipped_count: number }>()
+    .all<{
+      position: number
+      unit_position: number
+      sub_position: number
+      question_id: string
+      correct_count: number
+      wrong_count: number
+      skipped_count: number
+    }>()
   return results.map((r) => ({
     position: r.position,
     unitPosition: r.unit_position,
@@ -455,7 +551,12 @@ export async function getAdminReportQuestions(db: D1Database, quizId: string): P
   }))
 }
 
-export type AdminReportUnitRow = { unitPosition: number; completedCount: number; timedOutCount: number; avgElapsedMs: number | null }
+export type AdminReportUnitRow = {
+  unitPosition: number
+  completedCount: number
+  timedOutCount: number
+  avgElapsedMs: number | null
+}
 
 // Every quiz unit always appears (LEFT JOIN rooted at quiz_units); counts/average include only
 // reached, finalized participant_units rows — AVG() over an all-NULL group is NULL, matching the
@@ -471,10 +572,15 @@ export async function getAdminReportUnits(db: D1Database, quizId: string): Promi
        LEFT JOIN participant_units pu ON pu.quiz_id = qu.quiz_id AND pu.unit_position = qu.unit_position AND pu.closed_at IS NOT NULL
        WHERE qu.quiz_id = ?
        GROUP BY qu.unit_position
-       ORDER BY qu.unit_position ASC`
+       ORDER BY qu.unit_position ASC`,
     )
     .bind(quizId)
-    .all<{ unit_position: number; completed_count: number; timed_out_count: number; avg_elapsed_ms: number | null }>()
+    .all<{
+      unit_position: number
+      completed_count: number
+      timed_out_count: number
+      avg_elapsed_ms: number | null
+    }>()
   return results.map((r) => ({
     unitPosition: r.unit_position,
     completedCount: r.completed_count,

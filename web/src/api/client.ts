@@ -38,6 +38,12 @@ import type {
   ReviewResponse,
   SetUserRoleRequest,
   SetUserRoleResponse,
+  SelectExamRequest,
+  SelectExamResponse,
+  SetUserAccessRequest,
+  SetUserAccessResponse,
+  SetUserBlockedRequest,
+  SetUserBlockedResponse,
   SubmitUnitRequest,
   SubmitUnitResponse,
   UpdateQuestionRequest,
@@ -150,10 +156,28 @@ export function createApiClient(fetcher: typeof fetch = fetch) {
       ),
     logout: () => post<LogoutResponse>("/api/auth/logout"),
     me: () => get<GetMeResponse>("/api/auth/me"),
+    selectExam: (body: SelectExamRequest) =>
+      send<SelectExamRequest, SelectExamResponse>(
+        "/api/auth/exam",
+        "POST",
+        body,
+      ),
     users: () => get<AdminListUsersResponse>("/api/admin/users"),
     setUserRole: (id: string, body: SetUserRoleRequest) =>
       send<SetUserRoleRequest, SetUserRoleResponse>(
         `/api/admin/users/${encodeSegment(id)}/role`,
+        "POST",
+        body,
+      ),
+    setUserAccess: (id: string, body: SetUserAccessRequest) =>
+      send<SetUserAccessRequest, SetUserAccessResponse>(
+        `/api/admin/users/${encodeSegment(id)}/access`,
+        "POST",
+        body,
+      ),
+    setUserBlocked: (id: string, body: SetUserBlockedRequest) =>
+      send<SetUserBlockedRequest, SetUserBlockedResponse>(
+        `/api/admin/users/${encodeSegment(id)}/block`,
         "POST",
         body,
       ),

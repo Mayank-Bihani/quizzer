@@ -4,6 +4,7 @@ import { NavLink, useLocation } from "react-router-dom";
 import type { CurrentUser } from "../../../src/core/contracts";
 import { initials } from "../lib/format";
 import { StudentBottomNav, StudentTopNav } from "./ui";
+import { useExamSelection } from "../exams/exam-context";
 
 export function StudentShell({
   user,
@@ -42,18 +43,28 @@ const adminLinks = [
   ["Quizzes", "/admin/quizzes/new/define"],
   ["Schedule", "/admin/schedule"],
   ["Reports", "/admin/reports"],
-  ["Admins", "/admin/users"],
 ] as const;
 
-function AdminLinks({ onNavigate }: { onNavigate?: () => void } = {}) {
+const superadminLinks = [
+  ["Overview", "/superadmin"],
+  ["People & access", "/superadmin/people"],
+] as const;
+
+function ConsoleLinks({
+  links,
+  onNavigate,
+}: {
+  links: ReadonlyArray<readonly [string, string]>;
+  onNavigate?: () => void;
+}) {
   return (
     <>
-      {adminLinks.map(([label, to]) => (
+      {links.map(([label, to]) => (
         <NavLink
           className={({ isActive }) => (isActive ? "on" : undefined)}
           key={to}
           to={to}
-          end={to === "/admin"}
+          end={to === "/admin" || to === "/superadmin"}
           onClick={onNavigate}
         >
           {label}
@@ -63,12 +74,20 @@ function AdminLinks({ onNavigate }: { onNavigate?: () => void } = {}) {
   );
 }
 
-export function AdminShell({
+function ConsoleShell({
   user,
   children,
+  home,
+  links,
+  contextLabel,
+  adminConsoleLink,
 }: {
   user: CurrentUser;
   children: ReactNode;
+  home: string;
+  links: ReadonlyArray<readonly [string, string]>;
+  contextLabel: string;
+  adminConsoleLink?: boolean;
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const location = useLocation();
@@ -98,7 +117,7 @@ export function AdminShell({
   return (
     <div className="adm">
       <header className="adm__bar">
-        <NavLink className="brandmark" to="/admin">
+        <NavLink className="brandmark" to={home}>
           <img src="/assets/brand/quizzer-logo.png" alt="Quizzer" />
         </NavLink>
         <div className="admdrawer">
@@ -113,11 +132,22 @@ export function AdminShell({
           </button>
           {drawerOpen && (
             <nav className="menu" aria-label="Admin sections">
-              <AdminLinks onNavigate={closeDrawer} />
+              <ConsoleLinks links={links} onNavigate={closeDrawer} />
             </nav>
           )}
         </div>
+        <span className="console-context tiny">{contextLabel}</span>
         <span className="grow" />
+        {adminConsoleLink && (
+          <NavLink className="tiny" to="/admin">
+            Exam workspace
+          </NavLink>
+        )}
+        {!adminConsoleLink && user.role === "superadmin" && (
+          <NavLink className="tiny" to="/superadmin">
+            Superadmin
+          </NavLink>
+        )}
         <NavLink className="tiny" to="/">
           Student view
         </NavLink>
@@ -138,11 +168,51 @@ export function AdminShell({
           document.body,
         )}
       <nav className="adm__side" aria-label="Admin sections">
-        <AdminLinks />
+        <ConsoleLinks links={links} />
       </nav>
       <main className="adm__main">
         <div className="stack-lg">{children}</div>
       </main>
     </div>
+  );
+}
+
+export function AdminShell({
+  user,
+  children,
+}: {
+  user: CurrentUser;
+  children: ReactNode;
+}) {
+  const { selectedExam } = useExamSelection();
+  return (
+    <ConsoleShell
+      user={user}
+      home="/admin"
+      links={adminLinks}
+      contextLabel={`${selectedExam?.name ?? "Exam"} workspace`}
+    >
+      {children}
+    </ConsoleShell>
+  );
+}
+
+export function SuperadminShell({
+  user,
+  children,
+}: {
+  user: CurrentUser;
+  children: ReactNode;
+}) {
+  return (
+    <ConsoleShell
+      user={user}
+      home="/superadmin"
+      links={superadminLinks}
+      contextLabel="Superadmin"
+      adminConsoleLink
+    >
+      {children}
+    </ConsoleShell>
   );
 }
