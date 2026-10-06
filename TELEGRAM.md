@@ -3,10 +3,11 @@
 > **Scope:** the `telegram` module only — what it does, what the platform allows, and where it
 > will break. Product requirements live in [[PRD]] §5.8; architecture in [[PLAN]] §"Telegram bot
 > timeline". This document does not repeat either.
-> **Locked:** **plain text, one group, no media, no DMs, no inbound.** Boards are posted as
-> **top 10 plus a link**, never in full.
+> **Locked:** **plain text, no media, no inbound.** One group, plus an optional DM *mirror* of
+> that same post to manually-configured chat ids (§4.5) — never per-student content. Boards are
+> posted as **top 10 plus a link**, never in full.
 > **Status:** module spec, nothing built. Audited and resolved 2026-09-04 — see [[AUDIT]] §11.
-> **Last updated:** 2026-09-09
+> **Last updated:** 2026-10-07
 
 ---
 
@@ -20,7 +21,8 @@ run. It is not an identity provider, not a command surface, and not a play surfa
 | Post five scheduled kinds plus cancellation | Authenticate anyone (AUTH-6) |
 | Format scores, rankings, join links | Accept commands or read group messages |
 | Back off under rate limits | Run any part of the quiz |
-| Record what it posted, so it never double-posts | DM individual students (deferred — see §9) |
+| Record what it posted, so it never double-posts | Send *personalised* DMs (deferred — see §9) |
+| Mirror that same post to configured DM ids (§4.5) | Discover who to DM on its own (§4.3) |
 
 **Consequence:** the module has **no inbound webhook**. Nothing in [[PRD]] requires the bot to
 receive an update. `routes/telegram.ts` in [[PLAN]]'s repo structure should be dropped unless a
@@ -115,9 +117,13 @@ Each rendered message must stay within the length limit, including names and sur
 
 ### 4.3 Behavioural limits
 
-- **A bot cannot start a conversation.** It can only DM a user who has messaged it first. This is
-  the blocker on the deferred "DM personal results" feature ([[PRD]] §8) — it needs an explicit
-  student-side opt-in flow, not just `users.telegram_id`.
+- **A bot cannot start a conversation.** It can only DM a user who has messaged it first, and
+  `sendMessage` takes a `chat_id` — there is no API to resolve an `@username` to one. So a DM
+  recipient's id can only be obtained *after* they message the bot, by reading it out of a
+  `getUpdates` response (§4.5). This remains the blocker on the deferred, *personalised* "DM
+  personal results" feature ([[PRD]] §8): mirroring one broadcast to a hand-maintained id list
+  needs no opt-in flow, but DMing each student their own score does, plus a populated
+  `users.telegram_id`.
 - **Privacy mode.** By default a bot in a group sees only messages addressed to it. Irrelevant to
   us — we read nothing — but it means the bot needs no elevated group permissions to *post*.
 - **Group → supergroup migration changes `chat_id`.** If the admins ever convert or upgrade the
@@ -139,6 +145,32 @@ Each rendered message must stay within the length limit, including names and sur
   board messages, plus retries) is nowhere near, but a future per-student DM loop would blow straight
   through it.
 - **`fetch` to `api.telegram.org` works normally from Workers.** No proxy, no special handling.
+
+### 4.5 DM mirror
+
+How we live with §4.3 without building an opt-in flow: `TELEGRAM_DM_CHAT_IDS` is a comma-separated
+list of numeric chat ids that receive **the group post, unchanged**, as a DM. It exists so people
+outside the group get the announcements; everything else about them — app, quizzes, leaderboard —
+is identical. There is no per-recipient content, so no `users.telegram_id` and no migration.
+
+- **Composed, not branched.** `createDmMirroringBotClient` wraps the `BotApiClient` at the
+  composition root, so `claimAndSend` is untouched: one claim row still covers the whole bundle and
+  the **primary chat's** result is what gets recorded. An empty list returns the inner client
+  unchanged. It wraps the no-op client too, so the fan-out runs locally without network.
+- **Subordinate to the group send, in both directions.** A failed DM never downgrades a successful
+  group post (a recipient who blocks the bot returns 403, which must not mark the post failed and
+  strand it for retry) and never stops the remaining recipients; a failed *group* send skips the
+  fan-out entirely, so the retry re-sends to everyone exactly once instead of DMing twice.
+- **Alerts are not mirrored.** Ops failure alerts go through `createTelegramSender` with
+  `TELEGRAM_ALERT_CHAT_ID`, a separate path — scheduler errors stay off students' DMs.
+- **Adding someone is a manual, same-day step.** They message the bot, then their id is read from a
+  `getUpdates` response and appended to the var (the command is in `wrangler.toml`). `getUpdates`
+  only retains recent updates, so a capture put off for days means asking them to message again.
+  It is also mutually exclusive with a webhook — fine while §1's "no inbound" holds.
+- **Sequential, and it consumes the subrequest budget.** Each message costs `1 + N` subrequests
+  against §4.4's 50-per-invocation limit; the weekly pass sends four. Sends are sequential because
+  flood limits apply per bot across chats. A list of this size is nowhere near the ceiling, but the
+  var is not a mailing list — a real audience needs §9's opt-in feature, not a longer string.
 
 ---
 
@@ -232,8 +264,10 @@ A real bot token in a local `.dev.vars` pointed at the real group is the most li
 
 ## 9. Deferred
 
-- **Per-student DMs of results.** Blocked on §4.3 — needs a student-initiated opt-in (deep link
-  `t.me/<bot>?start=<token>`), not just a stored `telegram_id`.
+- **Per-student DMs of results.** Still blocked on §4.3 — needs a student-initiated opt-in (deep
+  link `t.me/<bot>?start=<token>`), an inbound webhook to receive that `/start`, and a populated
+  `telegram_id`. §4.5's mirror does **not** supersede this: it broadcasts one identical message to
+  a hand-maintained id list, which is why it needs none of the above.
 - **Live seat count** on the TG-3 post via `editMessageText`.
 - **Pinning** the T post. Needs the bot promoted to admin with `can_pin_messages`.
 - **Inline join button** (`reply_markup` URL button) instead of a bare link.

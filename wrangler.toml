@@ -47,6 +47,15 @@ crons = [
 TELEGRAM_CHAT_ID = "-5359398355"
 TELEGRAM_ALERT_CHAT_ID = "-5410370989"
 TELEGRAM_ENABLED = "true"
+# Individual DM recipients for the student-facing posts — people outside the group who get the
+# same announcements. Numeric chat ids only, never @usernames: the Bot API cannot resolve a
+# username, and can only DM someone who has messaged the bot first (TELEGRAM.md §4.3). To add
+# someone: have them message the bot, then read their id out of
+#   curl -s "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/getUpdates" \
+#     | jq '[.result[].message.from | {id, username}] | unique'
+# and append it here. getUpdates only retains recent updates, so capture it the same day.
+#   1041738235 = @idkshit10, 1473152368 = @Frycycle
+TELEGRAM_DM_CHAT_IDS = "1041738235,1473152368"
 EMAIL_ALERT_ADDRESS = ""    # the project owner's personal address — MODULES.md §6
 
 # Failure-alert email — MODULES.md §6. V1 uses this Cloudflare Email Routing binding for the

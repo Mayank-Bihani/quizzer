@@ -40,7 +40,7 @@ import {
   runWeeklyRetrySweep,
   type SchedulerDeps,
 } from "./services/scheduler"
-import { createNoOpBotClient, createTelegramBotClient } from "./services/telegram"
+import { createDmMirroringBotClient, createNoOpBotClient, createTelegramBotClient, parseDmChatIds, type BotApiClient } from "./services/telegram"
 
 type Env = { Bindings: Bindings; Variables: Variables }
 
@@ -77,14 +77,22 @@ app.use("/api/quizzes/*", withBankContract)
 app.use("/api/play/*", withBankContract)
 app.use("/api/students/*", withBankContract)
 
-// TELEGRAM_ENABLED gates the client at composition time, never inside claimAndSend itself, so
+// TELEGRAM_ENABLED gates the real client at composition time, never inside claimAndSend itself, so
 // local/test runs exercise full claim-then-send idempotency without ever reaching
-// api.telegram.org — TELEGRAM.md §8. Lets routes/results.ts's lazy-close path fire the same
-// post-commit hook the scheduler's close pass uses, without that route file importing anything
-// Telegram-shaped (AC-13) — it only ever sees the locally-typed callback via c.get.
+// api.telegram.org — TELEGRAM.md §8. The DM mirror wraps either client (the no-op one included, so
+// the fan-out path is exercised locally too) and is a no-op itself when no recipients are
+// configured. Alert posts deliberately do not go through here — they use createTelegramSender with
+// TELEGRAM_ALERT_CHAT_ID, so ops failures stay off students' DMs.
+function createStudentBotClient(env: Bindings): BotApiClient {
+  const bot = env.TELEGRAM_ENABLED === "true" && env.TELEGRAM_BOT_TOKEN ? createTelegramBotClient(env.TELEGRAM_BOT_TOKEN) : createNoOpBotClient()
+  return createDmMirroringBotClient(bot, parseDmChatIds(env.TELEGRAM_DM_CHAT_IDS))
+}
+
+// Lets routes/results.ts's lazy-close path fire the same post-commit hook the scheduler's close
+// pass uses, without that route file importing anything Telegram-shaped (AC-13) — it only ever
+// sees the locally-typed callback via c.get.
 const withTelegramCloseHook: MiddlewareHandler<Env> = async (c, next) => {
-  const bot = c.env.TELEGRAM_ENABLED === "true" && c.env.TELEGRAM_BOT_TOKEN ? createTelegramBotClient(c.env.TELEGRAM_BOT_TOKEN) : createNoOpBotClient()
-  const telegram = createTelegramContract(c.env.DB, bot, c.env.TELEGRAM_CHAT_ID ?? "")
+  const telegram = createTelegramContract(c.env.DB, createStudentBotClient(c.env), c.env.TELEGRAM_CHAT_ID ?? "")
   c.set("onQuizClosed", createOnQuizClosed(telegram))
   await next()
 }
@@ -118,8 +126,7 @@ async function scheduled(controller: ScheduledController, env: Bindings): Promis
     return
   }
 
-  const bot = env.TELEGRAM_ENABLED === "true" && env.TELEGRAM_BOT_TOKEN ? createTelegramBotClient(env.TELEGRAM_BOT_TOKEN) : createNoOpBotClient()
-  const telegram = createTelegramContract(env.DB, bot, env.TELEGRAM_CHAT_ID ?? "")
+  const telegram = createTelegramContract(env.DB, createStudentBotClient(env), env.TELEGRAM_CHAT_ID ?? "")
 
   if (controller.cron === HOURLY_CRON) {
     const now = Date.now()

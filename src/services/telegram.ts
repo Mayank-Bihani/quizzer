@@ -112,6 +112,56 @@ export function createTelegramBotClient(botToken: string, fetchImpl: FetchLike =
   return { sendMessage, getMe }
 }
 
+// Extra DM recipients for the student-facing channel, read from TELEGRAM_DM_CHAT_IDS. These are
+// numeric chat ids, never @usernames: the Bot API can only send to a chat_id, and there is no API
+// to resolve a username to one. An id is obtained once, manually, from a getUpdates response after
+// that person messages the bot — a bot cannot open a conversation itself (TELEGRAM.md §4.3), which
+// is the same manual capture TELEGRAM_CHAT_ID itself needed.
+export function parseDmChatIds(raw: string | undefined): string[] {
+  if (!raw) return []
+  const ids = raw
+    .split(",")
+    .map((id) => id.trim())
+    .filter((id) => id.length > 0)
+  return [...new Set(ids)]
+}
+
+// Mirrors the group broadcast to individual DMs, so people outside the group get the same
+// notifications without any change to what is sent or to claim-then-send idempotency: the claim
+// row still covers the whole bundle, and the primary chat's result is what the db layer records.
+//
+// Mirroring is best-effort and deliberately subordinate to the group send:
+//   - a failed DM never downgrades a successful group post (a recipient who blocks the bot returns
+//     403, which must not mark the post failed and strand it for retry), and never stops the
+//     remaining recipients;
+//   - a failed group send skips the fan-out entirely, so the retry that follows re-sends to
+//     everyone exactly once rather than DMing twice.
+export function createDmMirroringBotClient(inner: BotApiClient, dmChatIds: string[]): BotApiClient {
+  if (dmChatIds.length === 0) return inner
+
+  return {
+    async sendMessage(chatId: string, text: string): Promise<SendResult> {
+      const primary = await inner.sendMessage(chatId, text)
+      if (!primary.ok) return primary
+
+      // Sequential, not parallel: Telegram's per-bot flood limits apply across chats, and the
+      // client's own 429 handling is per-call.
+      const targets = dmChatIds.filter((id) => id !== chatId)
+      let failures = 0
+      for (const target of targets) {
+        const result = await inner.sendMessage(target, text)
+        if (!result.ok) failures++
+      }
+      // Count only — a chat id identifies a person, and this layer follows listFailedPosts in
+      // never logging a destination.
+      if (failures > 0) console.warn(`telegram dm mirror: ${failures} of ${targets.length} recipients failed`)
+
+      return primary
+    },
+    getMe: () => inner.getMe(),
+  }
+}
+
 // TELEGRAM_ENABLED=false composition path — never calls fetch, so local/test runs exercise full
 // claim-then-send idempotency without ever reaching api.telegram.org — TELEGRAM.md §8.
 export function createNoOpBotClient(): BotApiClient {

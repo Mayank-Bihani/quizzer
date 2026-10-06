@@ -23,6 +23,10 @@ export type Bindings = {
   // off (unset/not "true") in local dev so wrangler dev never posts to a real group.
   TELEGRAM_CHAT_ID?: string
   TELEGRAM_ENABLED?: string
+  // Optional comma-separated numeric chat ids that receive the student-facing posts as DMs too,
+  // for people outside the group. Not required when TELEGRAM_ENABLED is on: an empty list simply
+  // means nobody is mirrored. Never @usernames — see parseDmChatIds in services/telegram.ts.
+  TELEGRAM_DM_CHAT_IDS?: string
 }
 
 export type Variables = {
