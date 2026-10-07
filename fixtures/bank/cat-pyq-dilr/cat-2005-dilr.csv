@@ -1,0 +1,108 @@
+type,topic,subtopic,difficulty,format,passage_ref,body,image,option_a,option_b,option_c,option_d,correct,numeric_answer,tolerance,explanation,source
+lr,Games and Tournaments,CAT 2005,,passage,cat-2005-dilr1-atp-seeds,"In the table below is the listing of players, seeded from highest (#1) to lowest (#32), who are due to play in an Association of Tennis Players (ATP) tournament for women. This tournament has four knockout rounds before the final, i.e., first round, second round, quarterfinals, and semi-finals. In the first round, the highest seeded player plays the lowest seeded player (seed #32) which is designated match No. 1 of first round; the 2nd seeded player plays the 31st seeded player which is designated match No. 2 of the first round, and so on. Thus, for instance, match No. 16 of first round is to be played between 16th seeded player and the 17th seeded player. In the second round, the winner of match No. 1 of first round plays the winner of match No. 16 of first round and is designated match No. 1 of second round. Similarly, the winner of match No. 2 of first round plays the winner of match No. 15 of first round, and is designated match No. 2 of second round. Thus, for instance, match No. 8 of the second round is to be played between the winner of match No. 8 of first round and the winner of match No. 9 of first round. The same pattern is followed for later rounds as well.
+
+Seeding:
+Seed #1: Maria Sharapova
+Seed #2: Lindsay Davenport
+Seed #3: Amelie Mauresmo
+Seed #4: Kim Clijsters
+Seed #5: Svetlana Kuznetsova
+Seed #6: Elena Dementieva
+Seed #7: Justine Henin
+Seed #8: Serena Williams
+Seed #9: Nadia Petrova
+Seed #10: Venus Williams
+Seed #11: Patty Schnyder
+Seed #12: Mary Pierce
+Seed #13: Anastasia Myskina
+Seed #14: Alicia Molik
+Seed #15: Nathalie Dechy
+Seed #16: Elena Bovina
+Seed #17: Jelena Jankovic
+Seed #18: Ana Ivanovic
+Seed #19: Vera Zvonareva
+Seed #20: Elena Likhovtseva
+Seed #21: Daniela Hantuchova
+Seed #22: Dinara Safina
+Seed #23: Silvia Farina Elia
+Seed #24: Tatiana Golovin
+Seed #25: Shinobu Asagoe
+Seed #26: Francesca Schiavone
+Seed #27: Nicole Vaidisova
+Seed #28: Gisela Dulko
+Seed #29: Flavia Pennetta
+Seed #30: Anna Chakvetadze
+Seed #31: Ai Sugiyama
+Seed #32: Anna-Lena Groenefeld",,,,,,,,,,"CAT 2005 (Bodhee Prep, CAT-2005-Question-Paper-with-Solution.pdf)"
+lr,Games and Tournaments,CAT 2005,hard,mcq,cat-2005-dilr1-atp-seeds,"If there are no upsets (a lower seeded player beating a higher seeded player) in the first round, and only match Nos. 6, 7, and 8 of the second round result in upsets, then who would meet Lindsay Davenport in quarter finals, in case Davenport reaches quarter finals?",,Justine Henin,Nadia Petrova,Patty Schnyder,Venus Williams,D,,,,"CAT 2005 (Bodhee Prep, CAT-2005-Question-Paper-with-Solution.pdf)"
+lr,Games and Tournaments,CAT 2005,hard,mcq,cat-2005-dilr1-atp-seeds,"If Elena Dementieva and Serena Williams lose in the second round, while Justine Henin and Nadia Petrova make it to the semi-finals, then who would play Maria Sharapova in the quarterfinals, in the event Sharapova reaches quarterfinals?",,Dinara Safina,Justine Henin,Nadia Petrova,Patty Schnyder,C,,,,"CAT 2005 (Bodhee Prep, CAT-2005-Question-Paper-with-Solution.pdf)"
+lr,Games and Tournaments,CAT 2005,hard,mcq,cat-2005-dilr1-atp-seeds,"If, in the first round, all even numbered matches (and none of the odd numbered ones) result in upsets, and there are no upsets in the second round, then who could be the lowest seeded player facing Maria Sharapova in semi-finals?",,Anastasia Myskina,Flavia Pennetta,Nadia Petrova,Svetlana Kuznetsova,A,,,,"CAT 2005 (Bodhee Prep, CAT-2005-Question-Paper-with-Solution.pdf)"
+lr,Games and Tournaments,CAT 2005,hard,mcq,cat-2005-dilr1-atp-seeds,"If the top eight seeds make it to the quarterfinals, then who, amongst the players listed below, would definitely not play against Maria Sharapova in the final, in case Sharapova reaches the final?",,Amelie Mauresmo,Elena Dementieva,Kim Clijsters,Lindsay Davenport,C,,,,"CAT 2005 (Bodhee Prep, CAT-2005-Question-Paper-with-Solution.pdf)"
+lr,Caselets,CAT 2005,,passage,cat-2005-dilr2-stockbroker-returns,"Venkat, a stockbroker, invested a part of his money in the stock of four companies — A, B, C and D. Each of these companies belonged to different industries, viz., Cement, Information Technology (IT), Auto, and Steel, in no particular order. At the time of investment, the price of each stock was Rs. 100. Venkat purchased only one stock of each of these companies. He was expecting returns of 20%, 10%, 30% and 40% from the stock of companies A, B, C and D, respectively. Returns are defined as the change in the value of the stock after one year, expressed as a percentage of the initial value. During the year, two of these companies announced extraordinarily good results. One of these two companies belonged to the Cement or the IT industry, while the other one belonged to either the Steel or the Auto industry. As a result, the returns on the stocks of these two companies were higher than the initially expected returns. For the company belonging to the Cement or the IT industry with extraordinarily good results, the returns were twice that of the initially expected returns. For the company belonging to the Steel or the Auto industry, the returns on announcement of extraordinarily good results were only one and a half times that of the initially expected returns. For the remaining two companies which did not announce extraordinarily good results, the returns realized during the year were the same as initially expected.",,,,,,,,,,"CAT 2005 (Bodhee Prep, CAT-2005-Question-Paper-with-Solution.pdf)"
+lr,Caselets,CAT 2005,medium,mcq,cat-2005-dilr2-stockbroker-returns,What is the minimum average return Venkat would have earned during the year?,,30%,$31\frac{1}{4}\%$,$32\frac{1}{2}\%$,Cannot be determined,A,,,,"CAT 2005 (Bodhee Prep, CAT-2005-Question-Paper-with-Solution.pdf)"
+lr,Caselets,CAT 2005,hard,mcq,cat-2005-dilr2-stockbroker-returns,"If Venkat earned a 35% return on average during the year, then which of these statements would necessarily be true?
+I. Company A belonged either to Auto or to Steel Industry.
+II. Company B did not announce extraordinarily good results.
+III. Company A announced extraordinarily good results.
+IV. Company D did not announce extraordinarily good results.",,I and II only,II and III only,III and IV only,II and IV only,B,,,,"CAT 2005 (Bodhee Prep, CAT-2005-Question-Paper-with-Solution.pdf)"
+lr,Caselets,CAT 2005,hard,mcq,cat-2005-dilr2-stockbroker-returns,"If Venkat earned a 38.75% return on average during the year, then which of these statement(s) would necessarily be true?
+I. Company C belonged either to Auto or to Steel Industry.
+II. Company D belonged either to Auto or to Steel Industry.
+III. Company A announced extraordinarily good results.
+IV. Company B did not announce extraordinarily good results.",,I and II only,II and III only,I and IV only,II and IV only,C,,,,"CAT 2005 (Bodhee Prep, CAT-2005-Question-Paper-with-Solution.pdf)"
+lr,Caselets,CAT 2005,hard,mcq,cat-2005-dilr2-stockbroker-returns,"If Company C belonged to the Cement or the IT industry and did announce extraordinarily good results, then which of these statement(s) would necessarily be true?
+I. Venkat earned not more than 36.25% return on average.
+II. Venkat earned not less than 33.75% return on average.
+III. If Venkat earned 33.75% return on average, Company A announced extraordinarily good results.
+IV. If Venkat earned 33.75% return on average, Company B belonged either to Auto or to Steel Industry.",,I and II only,II and IV only,II and III only,III and IV only,B,,,,"CAT 2005 (Bodhee Prep, CAT-2005-Question-Paper-with-Solution.pdf)"
+lr,Caselets,CAT 2005,,passage,cat-2005-dilr3-olympics-voting,"The year is 2089. Beijing, London, New York, and Paris are in contention to host the 2096 Olympics. The eventual winner is determined through several rounds of voting by members of the IOC with each member representing a different city. All the four cities in contention are also represented in IOC.
+(a) In any round of voting, the city receiving the lowest number of votes in that round gets eliminated. The survivor after the last round of voting gets to host the event.
+(b) A member is allowed to cast votes for at most two different cities in all rounds of voting combined. (Hence, a member becomes ineligible to cast a vote in a given round if both the cities (s)he voted for in earlier rounds are out of contention in that round of voting.)
+(c) A member is also ineligible to cast a vote in a round if the city (s)he represents is in contention in that round of voting.
+(d) As long as the member is eligible, (s)he must vote and vote for only one candidate city in any round of voting.
+
+The following incomplete table shows the information on cities that received the maximum and minimum votes in different rounds, the number of votes cast in their favour, and the total votes that were cast in those rounds.
+Round 1 — Total votes: (blank); Maximum votes: London, 30; Eliminated: New York, 12
+Round 2 — Total votes: 83; Maximum votes: Paris, 32; Eliminated: Beijing, 21
+Round 3 — Total votes: 75; Maximum votes: (blank); Eliminated: (blank)
+
+It is also known that:
+• All those who voted for London and Paris in round 1 continued to vote for the same cities in subsequent rounds as long as these cities were in contention. 75% of those who voted for Beijing in round 1, voted for Beijing in round 2 as well.
+• Those who voted for New York in round 1, voted either for Beijing or Paris in round 2.
+• The difference in votes cast for the two contending cities in the last round was 1.
+• 50% of those who voted for Beijing in round 1, voted for Paris in round 3.",,,,,,,,,,"CAT 2005 (Bodhee Prep, CAT-2005-Question-Paper-with-Solution.pdf)"
+lr,Caselets,CAT 2005,hard,mcq,cat-2005-dilr3-olympics-voting,"What percentage of members from among those who voted for New York in round 1, voted for Beijing in round 2?",,33.33,50,66.67,75,D,,,,"CAT 2005 (Bodhee Prep, CAT-2005-Question-Paper-with-Solution.pdf)"
+lr,Caselets,CAT 2005,hard,mcq,cat-2005-dilr3-olympics-voting,What is the number of votes cast for Paris in round 1?,,16,18,22,24,D,,,,"CAT 2005 (Bodhee Prep, CAT-2005-Question-Paper-with-Solution.pdf)"
+lr,Caselets,CAT 2005,hard,mcq,cat-2005-dilr3-olympics-voting,"What percentage of members from among those who voted for Beijing in round 2 and were eligible to vote in round 3, voted for London?",,33.33,38.10,50,66.67,D,,,,"CAT 2005 (Bodhee Prep, CAT-2005-Question-Paper-with-Solution.pdf)"
+lr,Caselets,CAT 2005,hard,mcq,cat-2005-dilr3-olympics-voting,"Which of the following statements must be true?
+I. IOC member from New York must have voted for Paris in round 2.
+II. IOC member from Beijing voted for London in round 3.",,Only I,Only II,Both I and II,Neither I nor II,A,,,,"CAT 2005 (Bodhee Prep, CAT-2005-Question-Paper-with-Solution.pdf)"
+lr,Tables,CAT 2005,,passage,cat-2005-dilr4-firm-revenue,"The table below presents the revenue (in million rupees) of four firms in three states. These firms, Honest Ltd., Aggressive Ltd., Truthful Ltd. and Profitable Ltd. are disguised in the table as A, B, C and D, in no particular order.
+
+UP — Firm A: 49, Firm B: 82, Firm C: 80, Firm D: 55
+Bihar — Firm A: 69, Firm B: 72, Firm C: 70, Firm D: 65
+MP — Firm A: 72, Firm B: 63, Firm C: 72, Firm D: 65
+
+Further, it is known that:
+• In the state of MP, Truthful Ltd. has the highest market share.
+• Aggressive Ltd.'s aggregate revenue differs from Honest Ltd.'s by Rs. 5 million.",,,,,,,,,,"CAT 2005 (Bodhee Prep, CAT-2005-Question-Paper-with-Solution.pdf)"
+lr,Tables,CAT 2005,hard,mcq,cat-2005-dilr4-firm-revenue,"What can be said regarding the following two statements?
+Statement 1: Profitable Ltd. has the lowest share in MP market.
+Statement 2: Honest Ltd.'s total revenue is more than Profitable Ltd.",,If Statement 1 is true then Statement 2 is necessarily true.,If Statement 1 is true then Statement 2 is necessarily false.,Both Statement 1 and Statement 2 are true.,Neither Statement 1 nor Statement 2 is true.,B,,,,"CAT 2005 (Bodhee Prep, CAT-2005-Question-Paper-with-Solution.pdf)"
+lr,Tables,CAT 2005,hard,mcq,cat-2005-dilr4-firm-revenue,"What can be said regarding the following two statements?
+Statement 1: Aggressive Ltd.'s lowest revenues are from MP.
+Statement 2: Honest Ltd.'s lowest revenues are from Bihar.",,If Statement 2 is true then Statement 1 is necessarily false.,If Statement 1 is false then Statement 2 is necessarily true.,If Statement 1 is true then Statement 2 is necessarily true,None of the above.,C,,,,"CAT 2005 (Bodhee Prep, CAT-2005-Question-Paper-with-Solution.pdf)"
+lr,Tables,CAT 2005,hard,mcq,cat-2005-dilr4-firm-revenue,"What can be said regarding the following two statements?
+Statement 1: Honest Ltd. has the highest share in the UP market.
+Statement 2: Aggressive Ltd. has the highest share in the Bihar market.",,Both statements could be true.,At least one of the statements must be true.,At most one of the statements is true.,None of the above.,C,,,,"CAT 2005 (Bodhee Prep, CAT-2005-Question-Paper-with-Solution.pdf)"
+lr,Tables,CAT 2005,hard,mcq,cat-2005-dilr4-firm-revenue,"If Profitable Ltd.'s lowest revenue is from UP, then which of the following is true?",,Truthful Ltd.'s lowest revenues are from MP.,Truthful Ltd.'s lowest revenues are from Bihar.,Truthful Ltd.'s lowest revenues are from UP.,No definite conclusion is possible.,C,,,,"CAT 2005 (Bodhee Prep, CAT-2005-Question-Paper-with-Solution.pdf)"
+lr,Venn Diagrams,CAT 2005,,passage,cat-2005-dilr5-ngo-volunteers,"Help Distress (HD) is an NGO involved in providing assistance to people suffering from natural disasters. Currently, it has 37 volunteers. They are involved in three projects: Tsunami Relief (TR) in Tamil Nadu, Flood Relief (FR) in Maharashtra, and Earthquake Relief (ER) in Gujarat. Each volunteer working with Help Distress has to be involved in at least one relief work project.
+• A maximum number of volunteers are involved in the FR project. Among them, the number of volunteers involved in FR project alone is equal to the volunteers having additional involvement in the ER project.
+• The number of volunteers involved in the ER project alone is double the number of volunteers involved in all the three projects.
+• 17 volunteers are involved in the TR project.
+• The number of volunteers involved in the TR project alone is one less than the number of volunteers involved in ER project alone.
+• Ten volunteers involved in the TR project are also involved in at least one more project.",,,,,,,,,,"CAT 2005 (Bodhee Prep, CAT-2005-Question-Paper-with-Solution.pdf)"
+lr,Venn Diagrams,CAT 2005,hard,mcq,cat-2005-dilr5-ngo-volunteers,"Based on the information given above, the minimum number of volunteers involved in both FR and TR projects, but not in the ER project is",,1,3,4,5,C,,,,"CAT 2005 (Bodhee Prep, CAT-2005-Question-Paper-with-Solution.pdf)"
+lr,Venn Diagrams,CAT 2005,hard,mcq,cat-2005-dilr5-ngo-volunteers,Which of the following additional information would enable to find the exact number of volunteers involved in various projects?,,Twenty volunteers are involved in FR.,Four volunteers are involved in all the three projects.,Twenty three volunteers are involved in exactly one project.,No need for any additional information.,A,,,,"CAT 2005 (Bodhee Prep, CAT-2005-Question-Paper-with-Solution.pdf)"
+lr,Venn Diagrams,CAT 2005,hard,mcq,cat-2005-dilr5-ngo-volunteers,"After some time, the volunteers who were involved in all the three projects were asked to withdraw from one project. As a result, one of the volunteers opted out of the TR project, and one opted out of the ER project, while the remaining ones involved in all the three projects opted out of the FR project. Which of the following statements, then, necessarily follows?",,The lowest number of volunteers is now in TR project.,More volunteers are now in FR project as compared to ER project.,More volunteers are now in TR project as compared to ER project.,None of the above.,B,,,,"CAT 2005 (Bodhee Prep, CAT-2005-Question-Paper-with-Solution.pdf)"
+lr,Venn Diagrams,CAT 2005,hard,mcq,cat-2005-dilr5-ngo-volunteers,"After the withdrawal of volunteers, as indicated in the previous question, some new volunteers joined the NGO. Each one of them was allotted only one project in a manner such that, the number of volunteers working in one project alone for each of the three projects became identical. At that point, it was also found that the number of volunteers involved in FR and ER projects was the same as the number of volunteers involved in TR and ER projects. Which of the projects now has the highest number of volunteers?",,ER,FR,TR,Cannot be determined,D,,,,"CAT 2005 (Bodhee Prep, CAT-2005-Question-Paper-with-Solution.pdf)"

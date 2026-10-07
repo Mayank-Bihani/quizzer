@@ -183,7 +183,6 @@ function validateQuestionRow(
   if (!isQuizType(type)) errors.push({ line, message: `Invalid type "${type}"` })
   if (!isDifficulty(cells.difficulty)) errors.push({ line, message: `Invalid difficulty "${cells.difficulty}"` })
   if (!body) errors.push({ line, message: "Question body must not be empty" })
-  if (!explanation) errors.push({ line, message: "Question explanation must not be empty" })
 
   let correctOption: "A" | "B" | "C" | "D" | null = null
   let numericAnswer: number | null = null
@@ -222,7 +221,7 @@ function validateQuestionRow(
     errors.push({ line, message: `Invalid format "${format}"` })
   }
 
-  if (errors.length > 0 || !isQuizType(type) || !isDifficulty(cells.difficulty) || !body || !explanation) {
+  if (errors.length > 0 || !isQuizType(type) || !isDifficulty(cells.difficulty) || !body) {
     return { question: null, errors }
   }
 
@@ -244,7 +243,7 @@ function validateQuestionRow(
       correctOption,
       numericAnswer,
       numericTolerance,
-      explanationMd: explanation,
+      explanationMd: explanation ?? "",
       source: blankToNull(cells.source),
       line,
     },

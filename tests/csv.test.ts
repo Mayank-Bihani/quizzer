@@ -195,9 +195,10 @@ describe("parseBankCsv — row rules", () => {
     expect(result.errors.some((e) => e.line === 2)).toBe(true)
   })
 
-  it("rejects a question row with an empty explanation", () => {
+  it("accepts a question row with an empty explanation", () => {
     const result = parseBankCsv(toCsv([mcqRow({ explanation: "" })]))
-    expect(result.errors.some((e) => e.line === 2)).toBe(true)
+    expect(result.errors).toHaveLength(0)
+    expect(result.questions[0].explanationMd).toBe("")
   })
 
   it("accepts blank subtopic and source", () => {
