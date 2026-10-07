@@ -313,6 +313,43 @@ describe("GET /api/bank/questions", () => {
     expect(body.total).toBe(4)
     expect(body.items.every((q) => q.passageId === passageId)).toBe(true)
   })
+
+  // A bulk import stamps every row with one identical created_at, so ordering by created_at alone
+  // fell through to the id tiebreak — a random UUID — and scattered each group's members across the
+  // page. The admin picker groups whatever is on the current page, so a split group renders as a
+  // partial row ("4Q" set showing as "1Q") and can straddle a page boundary.
+  it("keeps every group's questions contiguous and in group order when created_at ties", async () => {
+    const cookie = await signInAs("admin")
+    const groupCsv = csvWith(
+      ...["g1", "g2", "g3"].flatMap((ref) => [
+        `verbal,RC,,medium,passage,${ref},"Passage ${ref}",,,,,,,,,,`,
+        ...[1, 2, 3, 4].map((n) => `verbal,RC,,medium,mcq,${ref},"${ref} Q${n}",,3,4,5,6,A,,,"E",`),
+      ])
+    )
+    await authed("/api/bank/import/commit", cookie, { method: "POST", body: multipartBody({ csv: groupCsv }) })
+    // Force the exact tie a real bulk import produces, so ordering cannot rely on insertion time.
+    await env.DB.prepare("UPDATE questions SET created_at = 1000").run()
+    await env.DB.prepare("UPDATE passages SET created_at = 1000").run()
+
+    const res = await authed("/api/bank/questions?type=verbal&limit=100", cookie)
+    const { items } = await res.json<{ items: { passageId: string | null; groupPosition: number | null }[] }>()
+    const grouped = items.filter((q) => q.passageId !== null)
+    expect(grouped.length).toBe(12)
+
+    // Contiguous: each passageId occupies one unbroken run, so no group is ever split.
+    const runs: string[] = []
+    for (const question of grouped) {
+      if (runs[runs.length - 1] !== question.passageId) runs.push(question.passageId!)
+    }
+    expect(runs.length).toBe(new Set(runs).size)
+    expect(runs.length).toBe(3)
+
+    // And within a run, members are in reading order rather than UUID order.
+    for (const passageId of runs) {
+      const positions = grouped.filter((q) => q.passageId === passageId).map((q) => q.groupPosition)
+      expect(positions).toEqual([1, 2, 3, 4])
+    }
+  })
 })
 
 describe("PATCH /api/bank/questions/:id", () => {

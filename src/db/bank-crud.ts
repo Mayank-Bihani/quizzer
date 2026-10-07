@@ -59,7 +59,17 @@ export async function listQuestionsPage(
 
   const { results } = await db
     .prepare(
-      `SELECT ${QUESTION_JOIN_PASSAGE_SELECT} ${QUESTION_JOIN_PASSAGE_FROM} ${where} ORDER BY q.created_at ASC, q.id ASC LIMIT ? OFFSET ?`
+      // Ordered so an RC/LRDI group is always contiguous, which the admin picker depends on: it
+      // groups whatever lands on the current page, so a split group renders as a partial row (a
+      // 4-question set showing as "1Q") and can straddle a page boundary. Sorting by q.created_at
+      // alone did exactly that — a bulk import writes one identical timestamp to every row, so the
+      // tiebreak fell through to q.id, a random UUID, scattering each set across the whole page.
+      // Keying on the *passage's* created_at (not the question's) keeps a set together even if its
+      // members were inserted at different times; group_position then puts them in reading order.
+      `SELECT ${QUESTION_JOIN_PASSAGE_SELECT} ${QUESTION_JOIN_PASSAGE_FROM} ${where}
+       ORDER BY COALESCE(p.created_at, q.created_at) ASC, COALESCE(q.passage_id, q.id) ASC,
+                q.group_position ASC, q.id ASC
+       LIMIT ? OFFSET ?`
     )
     .bind(...params, limit, offset)
     .all<JoinedQuestionRow>()

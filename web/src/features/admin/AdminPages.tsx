@@ -646,13 +646,6 @@ export function PassagePage() {
         )}
         <p className="tiny">{passage.source ?? "No source recorded"}</p>
       </article>
-      <div className="alert a-info">
-        <span aria-hidden="true">i</span>
-        <span>
-          The API has no passage-id question filter, so this page does not guess
-          or show a potentially incomplete child-question list.
-        </span>
-      </div>
     </>
   );
 }
@@ -1616,6 +1609,8 @@ function QuizPickStep({
 }) {
   const [offset, setOffset] = useState(0);
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
+  const [pendingKey, setPendingKey] = useState<string | null>(null);
+  const [toggleError, setToggleError] = useState<unknown>(null);
   const resource = useResource(
     () => api.questions({ type, used: false, limit: 50, offset }),
     [type, offset],
@@ -1631,13 +1626,33 @@ function QuizPickStep({
       return;
     }
     // Re-fetch the full group by passageId rather than trusting the current page's members —
-    // a group can straddle a page boundary, and this is what actually decides what gets locked.
-    const group = await api.questions({ type, passageId: unit.passageId });
-    onToggleGroup(
-      [...group.items].sort(
-        (a, b) => (a.groupPosition ?? 0) - (b.groupPosition ?? 0),
-      ),
+    // a group can still straddle a page boundary at the edge, and this is what actually decides
+    // what gets locked. The checkbox is controlled, so without pendingKey it would snap back to
+    // unchecked for the duration of this round trip and read as "it unselected itself"; and a
+    // failure here used to be discarded silently, leaving the box unchecked with no explanation.
+    setPendingKey(unit.key);
+    setToggleError(null);
+    try {
+      const group = await api.questions({ type, passageId: unit.passageId });
+      onToggleGroup(
+        [...group.items].sort(
+          (a, b) => (a.groupPosition ?? 0) - (b.groupPosition ?? 0),
+        ),
+      );
+    } catch (error) {
+      setToggleError(error);
+    } finally {
+      setPendingKey(null);
+    }
+  };
+  // One in-flight toggle at a time: two overlapping group fetches could interleave their
+  // setPickedQuestions updates and leave a set half-selected.
+  const toggling = pendingKey !== null;
+  const isChecked = (unit: PickUnit) => {
+    const settled = unit.members.every((question) =>
+      selectedIds.has(question.id),
     );
+    return pendingKey === unit.key ? !settled : settled;
   };
 
   return (
@@ -1649,6 +1664,15 @@ function QuizPickStep({
           .map((difficulty) => `${tally[difficulty] ?? 0} ${difficulty}`)
           .join(" · ")}
       </p>
+      {toggleError !== null && (
+        <div className="alert a-warn">
+          <span aria-hidden="true">!</span>
+          <span>
+            That set could not be loaded, so the selection did not change. Check
+            your connection and try again.
+          </span>
+        </div>
+      )}
       {resource.loading ? (
         <LoadingCard />
       ) : resource.error || !resource.data ? (
@@ -1676,9 +1700,7 @@ function QuizPickStep({
                   const label =
                     representative.passage?.title ?? representative.topic;
                   const diffTally = tallyByDifficulty(unit.members);
-                  const checked = unit.members.every((question) =>
-                    selectedIds.has(question.id),
-                  );
+                  const checked = isChecked(unit);
                   const expanded = expandedKey === unit.key;
                   return (
                     <Fragment key={unit.key}>
@@ -1687,6 +1709,7 @@ function QuizPickStep({
                           <input
                             type="checkbox"
                             checked={checked}
+                            disabled={toggling}
                             onChange={() => void toggleUnit(unit)}
                             aria-label={`Select ${label}`}
                           />
@@ -1749,9 +1772,7 @@ function QuizPickStep({
               const label =
                 representative.passage?.title ?? representative.topic;
               const diffTally = tallyByDifficulty(unit.members);
-              const checked = unit.members.every((question) =>
-                selectedIds.has(question.id),
-              );
+              const checked = isChecked(unit);
               const expanded = expandedKey === unit.key;
               return (
                 <article className="bankcard" key={unit.key}>
@@ -1760,6 +1781,7 @@ function QuizPickStep({
                       <input
                         type="checkbox"
                         checked={checked}
+                        disabled={toggling}
                         onChange={() => void toggleUnit(unit)}
                         aria-label={`Select ${label}`}
                       />
