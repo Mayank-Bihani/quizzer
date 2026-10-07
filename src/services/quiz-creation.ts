@@ -11,6 +11,8 @@ import type {
   UpdateQuizParamsRequest,
 } from "../core/api"
 import {
+  GROUP_MAX_SIZE,
+  GROUP_MIN_SIZE,
   MAX_GRADED_QUESTION_COUNT,
   MAX_SEAT_CAP,
   ROOM_CODE_DIGIT_LENGTH,
@@ -342,7 +344,7 @@ function validateLockSnapshot(snapshot: Awaited<ReturnType<typeof getLockSnapsho
     if (unit.kind === "standalone") {
       if (unit.questionPositions.length !== 1 || unit.passageId !== null) return false
     } else {
-      if (unit.questionPositions.length < 4 || unit.questionPositions.length > 5) return false
+      if (unit.questionPositions.length < GROUP_MIN_SIZE || unit.questionPositions.length > GROUP_MAX_SIZE) return false
       if (unit.passageId === null) return false
     }
   }

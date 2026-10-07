@@ -53,7 +53,7 @@ The auto-draw request shape is `DrawRequest` (revised 2026-09-12), discriminated
 a flat graded-question `count` cannot express "1" meaning "1 set" for a fully-grouped section: a
 quant request still asks for an exact standalone `count`/`difficultyMix`. An lr request asks for a
 whole-set `setCount` only — lr is always fully grouped, so a count of 1 always means one complete
-4–5-question LRDI set, never a single question (the request that used to fail outright, since no
+4–8-question LRDI set, never a single question (the request that used to fail outright, since no
 1-question lrdi group exists). A verbal request asks for `setCount` (RC passages) and
 `standaloneCount`/`standaloneDifficultyMix` (VA questions) independently — asking for 1 RC passage
 can never be silently satisfied by grabbing a lone standalone VA question instead, and vice versa.
@@ -67,12 +67,12 @@ though only quant gets a UI picker) rather than typing free text, avoiding a sil
 persisted request
 (`setCount`/`standaloneCount`/`difficultyMix`) is distinct from the actual draw result
 (`questionCount`/`unitCount`): a set-based draw's real size varies occurrence to occurrence since
-sets are 4–5 questions each, so reshuffle/materialization always recompute the actual totals fresh
+sets are 4–8 questions each, so reshuffle/materialization always recompute the actual totals fresh
 from whatever units the redraw lands on, never assume they match the prior draw.
 
 The existing bank `passages` structure represents both RC passages and LRDI shared material.
 A grouped verbal question belongs to an `rc` unit; grouped quant/lr questions to an `lrdi` unit.
-Standalone units have no passage. Groups remain 4–5 questions in V1; keep all members together
+Standalone units have no passage. Groups are 4–8 questions in V1 (raised from 4–5 on 2026-10-07); keep all members together
 and in bank `group_position` order. The units themselves have the same order for all students.
 
 Creation sequence:
@@ -258,7 +258,7 @@ final answer rows, grade them, update participant counts/score/time, close the u
 the next unit runtime row or finish the participant. A losing conditional update is **not an
 SQL error**: all dependent writes must be conditioned on ownership of that same submission,
 with aggregate deltas applied exactly once. Any statement failure rolls back the entire batch.
-No claim-only commit may precede answers/totals. Small sets (4–5 questions) keep this bounded.
+No claim-only commit may precede answers/totals. Small sets (4–8 questions) keep this bounded.
 
 The saved `submission_id` and canonical `payload_hash` identify an accepted batch. Identical
 retries return its closure receipt plus **current** authoritative play state (not stale next-unit

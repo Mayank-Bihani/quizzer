@@ -201,7 +201,7 @@ the admin confirms, and a failed import writes nothing at all** (BANK-7).
 Each question row carries section type, topic, difficulty and explanation; sub-topic and
 source/provenance are optional (BANK-5). It is either **MCQ** (4 options, one correct) or
 **TITA** (numeric with tolerance) (BANK-2). A **passage**
-is itself a row, referenced by the 4–5 questions attached to it (BANK-6). Bodies and explanations
+is itself a row, referenced by the 4–8 questions attached to it (BANK-6). Bodies and explanations
 render **LaTeX** (BANK-3).
 
 *Failure paths:* malformed CSV, ZIP/CSV image mismatch, duplicate questions (open question #8),

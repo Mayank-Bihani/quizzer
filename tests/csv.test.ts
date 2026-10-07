@@ -253,11 +253,21 @@ describe("parseBankCsv — row rules", () => {
     expect(result.errors.length).toBeGreaterThan(0)
   })
 
-  it("rejects a group with 6 questions", () => {
+  it("rejects a group with 9 questions — one over GROUP_MAX_SIZE", () => {
     const rows = [passageRow({ passage_ref: "rc-1" })]
-    for (let i = 0; i < 6; i++) rows.push(mcqRow({ passage_ref: "rc-1", type: "verbal" }))
+    for (let i = 0; i < 9; i++) rows.push(mcqRow({ passage_ref: "rc-1", type: "verbal" }))
     const result = parseBankCsv(toCsv(rows))
     expect(result.errors.length).toBeGreaterThan(0)
+  })
+
+  // 6-8 is the range older CAT papers (2000-2005) actually use; a cap of 5 excluded them.
+  it.each([6, 7, 8])("accepts a group of %i questions", (size) => {
+    const rows = [passageRow({ passage_ref: "rc-1", type: "verbal" })]
+    for (let i = 0; i < size; i++) rows.push(mcqRow({ passage_ref: "rc-1", type: "verbal" }))
+    const result = parseBankCsv(toCsv(rows))
+    expect(result.errors).toHaveLength(0)
+    expect(result.questions).toHaveLength(size)
+    expect(result.questions.map((q) => q.groupPosition)).toEqual(Array.from({ length: size }, (_, i) => i + 1))
   })
 
   it("accepts a group of exactly 5 with matching section, assigning 1-based group positions", () => {

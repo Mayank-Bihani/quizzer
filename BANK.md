@@ -26,7 +26,7 @@ separate module from Quizzing rather than a folder inside it.
 
 The existing `passages` / `passage_ref` names cover both RC passages and LRDI shared material.
 No new CSV format or timing columns are needed. A verbal group represents RC; a quant/lr group
-represents LRDI. Every member must match its shared row's section. Keep the existing 4–5-question
+represents LRDI. Every member must match its shared row's section. Keep the existing 4–8-question
 validation and whole-group retirement. The UI may call these "sets" without renaming stored IDs.
 
 BANK owns membership and `group_position`, never the unit allowance or student timer. QUIZZING
@@ -81,7 +81,7 @@ Every rule reports **by line number** (BANK-7). A row can produce more than one 
 | `numeric_answer` parses as a number, `tolerance` ≥ 0, options blank | `tita` |
 | `passage_ref` set and unique in the file, options/answer blank | `passage` |
 | A question's `passage_ref` resolves to a passage row **in the same file** | question rows |
-| Each RC/LRDI group has **4–5** questions (BANK-6), all matching the shared row’s section | groups |
+| Each RC/LRDI group has **4–8** questions (BANK-6), all matching the shared row’s section | groups |
 | `image` names a file present in the companion ZIP | rows with an image |
 
 ### 3.2 Preview, then commit

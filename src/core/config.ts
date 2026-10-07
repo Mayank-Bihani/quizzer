@@ -69,6 +69,16 @@ export const MAX_ZIP_INFLATED_BYTES = 50 * 1024 * 1024 // after unzip
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024 // per image
 export const ALLOWED_IMAGE_CONTENT_TYPES = ["image/jpeg", "image/png", "image/webp"] as const
 
+// RC/LRDI group size — PRD.md BANK-6. Raised from 4-5 to 4-8 on 2026-10-07: older CAT papers
+// (2000-2005) routinely attach 6-8 questions to one passage or DILR caselet, and a cap of 5
+// excluded them wholesale rather than shipping a partial group (see
+// fixtures/bank/cat-pyq-2000-2001-2003-2005/README.md's exclusion list). Note that unit time is
+// set per *kind*, not per question count (services/quiz-materializer.ts's computeUnitTimeLimits),
+// so a larger set does not automatically get more time — the admin sets it per quiz after seeing
+// the set.
+export const GROUP_MIN_SIZE = 4
+export const GROUP_MAX_SIZE = 8
+
 export const DEFAULT_PAGE_LIMIT = 50
 export const MAX_PAGE_LIMIT = 100
 
@@ -104,7 +114,9 @@ export const UNIT_SUBMISSION_TRANSPORT_MS = 5000
 
 // Implementation protection, not new product limits.
 export const MAX_SUBMISSION_ID_BYTES = 128
-export const MAX_UNIT_ANSWERS = 5 // matches the largest legal RC/LRDI group size
+// Derived, not a second copy: a unit's answer batch is exactly its question group, so this bound
+// must track GROUP_MAX_SIZE or a legal group becomes unsubmittable at run time.
+export const MAX_UNIT_ANSWERS = GROUP_MAX_SIZE
 export const SEAT_PREP_CHUNK_SIZE = 50
 
 export const SCHEDULER_DISCOVERY_LIMIT = 100

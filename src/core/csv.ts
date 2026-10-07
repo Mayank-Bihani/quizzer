@@ -2,6 +2,7 @@
 
 import Papa from "papaparse"
 import type { Difficulty, QuestionFormat, QuizType } from "./contracts"
+import { GROUP_MAX_SIZE, GROUP_MIN_SIZE } from "./config"
 
 const CANONICAL_COLUMNS = [
   "type",
@@ -26,8 +27,6 @@ const CANONICAL_COLUMNS = [
 const TYPES: readonly QuizType[] = ["verbal", "quant", "lr"]
 const DIFFICULTIES: readonly Difficulty[] = ["easy", "medium", "hard"]
 const OPTION_LETTERS = ["A", "B", "C", "D"] as const
-const GROUP_MIN_SIZE = 4
-const GROUP_MAX_SIZE = 5
 
 export type ImportRowError = { line: number; message: string }
 

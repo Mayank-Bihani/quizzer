@@ -242,7 +242,7 @@ This is the highest-stakes surface. Design it at 375px first.
   per-question timer.
 - **Progress indicator [3]** — position in the quiz; answered questions are unreachable, so it
   must not look navigable.
-- **Passage set layout [3]** — a reading passage pinned on screen across 4–5 questions, with a
+- **Passage set layout [3]** — a reading passage pinned on screen across 4–8 questions, with a
   "Q2 of 4 in this set" indicator. Give three approaches (split pane, collapsible sheet,
   tabbed) at phone width.
 - **Submit / lock action [3]** — including the locked confirmation moment.
@@ -292,7 +292,7 @@ before the hard deadline.
   difficulty, used/unused, image indicator.
 - **Question editor [3]** — MCQ (4 options, one correct) and TITA (answer + tolerance),
   explanation field with **live LaTeX preview**, image attach.
-- **Passage group card [3]** — the passage plus its 4–5 child questions as one indivisible unit.
+- **Passage group card [3]** — the passage plus its 4–8 child questions as one indivisible unit.
 - **Quiz builder wizard [3]** — the step pattern: define → draw → review → schedule → lock.
 - **Difficulty mix control [3]** — distributing N questions across easy/medium/hard.
 - **Composition report [3]** — e.g. "4-question RC set + 3-question set + 13 standalone",

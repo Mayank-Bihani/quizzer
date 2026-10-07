@@ -92,7 +92,7 @@ literally "next request").
 | BANK-3 | Question bodies and explanations render **LaTeX** (`$...$`), client-side. |
 | BANK-4 | A question may carry one **image**, supplied in a companion ZIP alongside the CSV. |
 | BANK-5 | Every question carries section type, topic, difficulty and explanation text. Sub-topic and source/provenance are optional metadata. |
-| BANK-6 | **RC passages and LRDI sets** share material with 4–5 attached questions. The existing passage CSV row and `passage_ref` encode either kind; each group is drawn and retired whole. BANK owns membership, not timing. |
+| BANK-6 | **RC passages and LRDI sets** share material with 4–8 attached questions. The existing passage CSV row and `passage_ref` encode either kind; each group is drawn and retired whole. BANK owns membership, not timing. |
 | BANK-7 | Import is **validated and previewed before commit**. Malformed rows are reported with line numbers; nothing is written until the admin confirms. A failed import writes nothing at all. |
 | BANK-8 | Admins can browse, filter (by type / topic / difficulty / used-unused), edit, and delete questions. |
 | BANK-9 | Every question and passage records whether it has been used, and in which quiz. |

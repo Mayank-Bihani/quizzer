@@ -31,7 +31,7 @@ membership remains same-file only.
 `sub_position`. Both ordering fields are integers. Display labels such as "1.4" are derived.
 
 One standalone = one question with sub-position 1 and no passage; one RC/LRDI unit = every
-question in its 4–5-member passage group. Lock validates completeness, ordering, membership,
+question in its 4–8-member passage group. Lock validates completeness, ordering, membership,
 section agreement and positive allowances. Foreign keys and uniqueness protect identity;
 cross-table sums, contiguous positions and exact group completeness need application validation.
 `question_count` counts graded questions; `unit_count` counts units. They are not interchangeable.

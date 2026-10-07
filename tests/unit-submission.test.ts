@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { canonicalizeSubmission, parseSubmitUnitRequest, type UnitManifestEntry } from "../src/core/unit-submission"
+import { GROUP_MAX_SIZE, MAX_UNIT_ANSWERS } from "../src/core/config"
 
 const mcqManifest: UnitManifestEntry[] = [
   { position: 1, format: "mcq" },
@@ -62,6 +63,35 @@ describe("parseSubmitUnitRequest — shape and keys", () => {
   it("rejects a non-array answers field", () => {
     const body = { ...validCompleteBody(), answers: {} }
     expect(parseSubmitUnitRequest(body, mcqManifest).ok).toBe(false)
+  })
+})
+
+// The submission bound and the group-size bound are one rule seen from two layers: if they ever
+// drift apart, a group that imports cleanly becomes unsubmittable at run time — a bug that only
+// shows up mid-quiz, for the students sitting the largest set.
+describe("parseSubmitUnitRequest — batch size tracks GROUP_MAX_SIZE", () => {
+  function batchOfSize(size: number) {
+    return {
+      submissionId: "sub-1",
+      reason: "complete" as const,
+      answers: Array.from({ length: size }, (_, i) => ({ position: i + 1, status: "answered", format: "mcq", chosenOption: "A" })),
+    }
+  }
+  const manifestOfSize = (size: number): UnitManifestEntry[] =>
+    Array.from({ length: size }, (_, i) => ({ position: i + 1, format: "mcq" as const }))
+
+  it("keeps MAX_UNIT_ANSWERS equal to GROUP_MAX_SIZE", () => {
+    expect(MAX_UNIT_ANSWERS).toBe(GROUP_MAX_SIZE)
+  })
+
+  it("accepts a full-size group, so the largest legal set is submittable", () => {
+    const result = parseSubmitUnitRequest(batchOfSize(GROUP_MAX_SIZE), manifestOfSize(GROUP_MAX_SIZE))
+    expect(result.ok).toBe(true)
+  })
+
+  it("still rejects a batch one over the bound", () => {
+    const over = GROUP_MAX_SIZE + 1
+    expect(parseSubmitUnitRequest(batchOfSize(over), manifestOfSize(over)).ok).toBe(false)
   })
 })
 

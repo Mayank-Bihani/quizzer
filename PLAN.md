@@ -207,7 +207,7 @@ single-admin scope does not introduce cross-admin all-or-nothing claim rollback 
 ### Passage groups and CSV
 
 See [[BANK]] for the existing UTF-8 CSV format, preview/commit validation and companion ZIP.
-`format=passage` and `passage_ref` cover RC/LRDI shared material. Keep 4–5 questions per group,
+`format=passage` and `passage_ref` cover RC/LRDI shared material. Keep 4–8 questions per group,
 matching the section and same import file; do not add timing/bonus fields to bank rows.
 
 ### Where explanations surface

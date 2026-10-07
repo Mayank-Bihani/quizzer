@@ -28,7 +28,7 @@ release at T is the newer timing model, replacing stale shared-start/early-code 
 - Serve a complete redacted active unit to enable local navigation; future units stay unavailable.
 - `quiz_units` and `participant_units` add explicit quiz composition and persistent personal clocks.
 - `quiz_questions` retains flat identity and adds unit/sub-position; display labels are not decimal IDs.
-- `questionCount` and `unitCount` are distinct. Group-size validation remains 4–5 questions.
+- `questionCount` and `unitCount` are distinct. Group-size validation is 4–8 questions (raised from 4–5 on 2026-10-07 for pre-2006 CAT papers).
 - Timing policy defaults are keyed by standalone/rc/lrdi, with per-unit overrides on a quiz.
   Reshuffle discards overrides. Total working duration is derived from actual allowances + slack.
 - Admission length is represented separately so duration changes cannot alter the join cutoff.
