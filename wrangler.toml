@@ -46,7 +46,7 @@ crons = [
 [vars]
 TELEGRAM_CHAT_ID = "-5359398355"
 TELEGRAM_ALERT_CHAT_ID = "-5410370989"
-TELEGRAM_ENABLED = "true"
+TELEGRAM_ENABLED = "false"
 # Individual DM recipients for the student-facing posts — people outside the group who get the
 # same announcements. Numeric chat ids only, never @usernames: the Bot API cannot resolve a
 # username, and can only DM someone who has messaged the bot first (TELEGRAM.md §4.3). To add
