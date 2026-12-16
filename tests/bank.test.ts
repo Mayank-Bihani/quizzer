@@ -209,6 +209,7 @@ describe("POST /api/bank/import/commit", () => {
       optionB: "2",
       optionC: "3",
       optionD: "4",
+      optionE: null,
       correctOption: "A" as const,
       numericAnswer: null,
       numericTolerance: null,

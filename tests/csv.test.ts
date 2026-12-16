@@ -132,6 +132,54 @@ describe("parseBankCsv — header validation", () => {
   })
 })
 
+describe("parseBankCsv — optional option_e (5-option MCQ)", () => {
+  const HEADER_E = HEADER.replace("option_d,", "option_d,option_e,")
+  const COLUMNS_E = [...COLUMNS.slice(0, COLUMNS.indexOf("option_d") + 1), "option_e", ...COLUMNS.slice(COLUMNS.indexOf("option_d") + 1)]
+  function toCsvE(rows: Record<string, string>[]): string {
+    return [HEADER_E, ...rows.map((row) => COLUMNS_E.map((c) => csvField(row[c] ?? "")).join(","))].join("\n")
+  }
+
+  it("parses a 5-option MCQ whose answer is E", () => {
+    const result = parseBankCsv(toCsvE([mcqRow({ option_e: "7", correct: "E" })]))
+    expect(result.errors).toHaveLength(0)
+    expect(result.questions[0]).toMatchObject({ optionD: "6", optionE: "7", correctOption: "E" })
+  })
+
+  it("keeps a 4-option row in a file that has the option_e column", () => {
+    const result = parseBankCsv(toCsvE([mcqRow()]))
+    expect(result.errors).toHaveLength(0)
+    expect(result.questions[0]).toMatchObject({ optionE: null, correctOption: "B" })
+  })
+
+  it("rejects correct=E when option_e is blank", () => {
+    const result = parseBankCsv(toCsvE([mcqRow({ correct: "E" })]))
+    expect(result.errors).toEqual([expect.objectContaining({ line: 2, message: expect.stringContaining("A-D") })])
+  })
+
+  it("still requires options A-D when option_e is set", () => {
+    const result = parseBankCsv(toCsvE([mcqRow({ option_c: "", option_e: "7" })]))
+    expect(result.errors.some((e) => e.line === 2)).toBe(true)
+  })
+
+  it("rejects option_e on TITA and passage rows", () => {
+    const result = parseBankCsv(toCsvE([titaRow({ option_e: "x" })]))
+    expect(result.errors.some((e) => e.line === 2)).toBe(true)
+    const passage = parseBankCsv(toCsvE([passageRow({ option_e: "x" })]))
+    expect(passage.errors.some((e) => e.line === 2)).toBe(true)
+  })
+
+  it("files without an option_e column parse exactly as before", () => {
+    const result = parseBankCsv(toCsv([mcqRow()]))
+    expect(result.errors).toHaveLength(0)
+    expect(result.questions[0].optionE).toBeNull()
+  })
+
+  it("reports a duplicated option_e header", () => {
+    const result = parseBankCsv(toCsvE([mcqRow()]).replace("option_e,", "option_e,option_e,"))
+    expect(result.errors.some((e) => e.line === 0 && /duplicate/i.test(e.message))).toBe(true)
+  })
+})
+
 describe("parseBankCsv — row rules", () => {
   it("parses a valid MCQ row with no errors", () => {
     const result = parseBankCsv(toCsv([mcqRow()]))

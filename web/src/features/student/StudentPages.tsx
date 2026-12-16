@@ -14,6 +14,7 @@ import type {
   WeeklyBoardResponse,
 } from "../../../../src/core/api";
 import type { QuizType } from "../../../../src/core/contracts";
+import { mcqLetters, optionText } from "../../lib/mcq";
 import { api, ApiRequestError } from "../../api/client";
 import { MathText } from "../../components/MathText";
 import {
@@ -752,12 +753,9 @@ function ReviewCard({
   row: QuestionReviewRow;
   timing?: { elapsedMs: number | null; roomAvgElapsedMs: number | null };
 }) {
-  const options = [
-    row.question.optionA,
-    row.question.optionB,
-    row.question.optionC,
-    row.question.optionD,
-  ];
+  const options = mcqLetters(row.question).map((letter) =>
+    optionText(row.question, letter),
+  );
   const distribution = row.distribution;
   const passage = row.question.passage;
   const bodyContent = (
@@ -852,7 +850,7 @@ function ReviewCard({
         </div>
         {distribution && (
           <div className="dist" aria-label="Answer distribution">
-            {(["A", "B", "C", "D"] as const).map((letter) => (
+            {mcqLetters(row.question).map((letter) => (
               <div className="dist__row" key={letter}>
                 <span>{letter}</span>
                 <span className="pbar">

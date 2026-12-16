@@ -25,6 +25,7 @@ import { api, ApiRequestError } from "../../api/client";
 import { useAuth } from "../../auth/AuthProvider";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { MathText } from "../../components/MathText";
+import { mcqLetters, optionText } from "../../lib/mcq";
 import {
   EmptyState,
   ErrorState,
@@ -420,6 +421,7 @@ export function QuestionEditorPage() {
             optionB: nullable(form.get("optionB")),
             optionC: nullable(form.get("optionC")),
             optionD: nullable(form.get("optionD")),
+            ...(question.optionE !== null ? { optionE: nullable(form.get("optionE")) } : {}),
           }
         : { numericTolerance: Number(form.get("numericTolerance")) }),
     };
@@ -437,6 +439,7 @@ export function QuestionEditorPage() {
     B: question.optionB,
     C: question.optionC,
     D: question.optionD,
+    E: question.optionE,
   };
   return (
     <>
@@ -486,7 +489,7 @@ export function QuestionEditorPage() {
             />
           </label>
           {question.format === "mcq" ? (
-            (["A", "B", "C", "D"] as const).map((letter) => (
+            mcqLetters(question).map((letter) => (
               <label className="field" key={letter}>
                 <span>
                   Option {letter}
@@ -1567,13 +1570,8 @@ function UnitPreview({ unit }: { unit: PickUnit }) {
           )}
           {question.format === "mcq" ? (
             <ul className="tiny">
-              {(["A", "B", "C", "D"] as const).map((letter) => {
-                const value = {
-                  A: question.optionA,
-                  B: question.optionB,
-                  C: question.optionC,
-                  D: question.optionD,
-                }[letter];
+              {mcqLetters(question).map((letter) => {
+                const value = optionText(question, letter);
                 return (
                   <li key={letter}>
                     {letter}. <MathText text={value ?? ""} />

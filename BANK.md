@@ -52,7 +52,11 @@ option_a,option_b,option_c,option_d,correct,
 numeric_answer,tolerance,explanation,source
 ```
 
-- `format=mcq` → fill `option_a..d` + `correct` (A–D); leave numeric columns blank
+An optional `option_e` column may appear anywhere in the header (added 2026-12 for XAT, whose
+questions have five options). Files without it parse exactly as before.
+
+- `format=mcq` → fill `option_a..d` + `correct` (A–D); leave numeric columns blank. A 5-option
+  question also fills `option_e`, and only then may `correct` be E
 - `format=tita` → leave options + `correct` blank; fill `numeric_answer` and `tolerance`
 - `format=passage` → a **passage row**: passage text in `body`, an id in `passage_ref`,
   options/answer blank. There is deliberately no title column — `passages.title` is nullable and a
@@ -77,7 +81,7 @@ Every rule reports **by line number** (BANK-7). A row can produce more than one 
 | `body` non-empty | every row |
 | `explanation` non-empty | every question row (BANK-5) |
 | `subtopic` and `source` may be blank | every row |
-| Exactly 4 non-empty options, `correct` ∈ A–D, numeric columns blank | `mcq` |
+| 4 non-empty options A–D plus an optional `option_e`; `correct` ∈ A–D, or E when `option_e` is set; numeric columns blank | `mcq` |
 | `numeric_answer` parses as a number, `tolerance` ≥ 0, options blank | `tita` |
 | `passage_ref` set and unique in the file, options/answer blank | `passage` |
 | A question's `passage_ref` resolves to a passage row **in the same file** | question rows |

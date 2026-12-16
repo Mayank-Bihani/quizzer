@@ -163,7 +163,7 @@ export async function getReview(deps: ResultsDeps, quizId: string, userId: strin
         question.format === "mcq"
           ? {
               participantCount,
-              optionCounts: counts ?? { A: 0, B: 0, C: 0, D: 0 },
+              optionCounts: counts ?? { A: 0, B: 0, C: 0, D: 0, E: 0 },
               notAnsweredCount: participantCount - ((counts?.A ?? 0) + (counts?.B ?? 0) + (counts?.C ?? 0) + (counts?.D ?? 0)),
             }
           : null
@@ -181,6 +181,7 @@ export async function getReview(deps: ResultsDeps, quizId: string, userId: strin
           optionB: question.optionB,
           optionC: question.optionC,
           optionD: question.optionD,
+          optionE: question.optionE,
           correctOption: question.correctOption,
           numericAnswer: question.numericAnswer,
           numericTolerance: question.numericTolerance,

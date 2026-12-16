@@ -67,7 +67,7 @@ export async function putCachedUnitContent(
       format: q.format,
       bodyMd: q.bodyMd,
       imageUrl: q.imageUrl,
-      options: q.options === null ? null : ([q.options[0], q.options[1], q.options[2], q.options[3]] as [string, string, string, string]),
+      options: q.options === null ? null : (q.options.slice(0, q.options.length === 5 ? 5 : 4) as typeof q.options),
     })),
   }
   try {

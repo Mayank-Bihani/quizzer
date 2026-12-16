@@ -77,7 +77,12 @@ async function getUnitContent(deps: RunDeps, meta: RuntimeQuizMeta, unitPosition
       format: q.format,
       bodyMd: q.bodyMd,
       imageUrl: q.imageUrl,
-      options: q.format === "mcq" ? [q.optionA ?? "", q.optionB ?? "", q.optionC ?? "", q.optionD ?? ""] : null,
+      options:
+        q.format === "mcq"
+          ? q.optionE
+            ? [q.optionA ?? "", q.optionB ?? "", q.optionC ?? "", q.optionD ?? "", q.optionE]
+            : [q.optionA ?? "", q.optionB ?? "", q.optionC ?? "", q.optionD ?? ""]
+          : null,
     })),
   }
   await putCachedUnitContent(deps.kv, meta.id, unitPosition, content)
@@ -325,9 +330,9 @@ export async function submit(deps: RunDeps, quizId: string, userId: string, unit
   const questions = await deps.bank.getByIds(unitDef.questionIds)
   if (questions.length !== unitDef.questionIds.length) throw new Error("quiz-run invariant: BANK content missing for a locked unit")
   const manifest: UnitManifestEntry[] = unitDef.questionPositions.map((position, i) => {
-    const format = questions[i]?.format
-    if (!format) throw new Error("quiz-run invariant: BANK content missing for a locked question")
-    return { position, format }
+    const question = questions[i]
+    if (!question?.format) throw new Error("quiz-run invariant: BANK content missing for a locked question")
+    return { position, format: question.format, optionCount: question.optionE ? 5 : 4 }
   })
 
   const parsed = parseSubmitUnitRequest(rawBody, manifest)

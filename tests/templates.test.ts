@@ -421,6 +421,7 @@ async function makeStandalone(type: "quant" | "verbal" | "lr") {
     optionB: "B",
     optionC: "C",
     optionD: "D",
+    optionE: null,
     correctOption: "A",
     numericAnswer: null,
     numericTolerance: null,

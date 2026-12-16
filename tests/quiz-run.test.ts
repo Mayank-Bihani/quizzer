@@ -100,6 +100,7 @@ async function makeQuestion(type: QuizType, spec: QuestionSpec, passageId: strin
     optionB: isMcq ? "Option B" : null,
     optionC: isMcq ? "Option C" : null,
     optionD: isMcq ? "Option D" : null,
+    optionE: null,
     correctOption: isMcq ? spec.correctOption : null,
     numericAnswer: isMcq ? null : spec.numericAnswer,
     numericTolerance: isMcq ? null : spec.numericTolerance,

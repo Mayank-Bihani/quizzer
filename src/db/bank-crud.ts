@@ -109,11 +109,12 @@ const PATCH_COLUMN_BY_FIELD: Record<keyof UpdateQuestionRequest, string> = {
   optionB: "option_b",
   optionC: "option_c",
   optionD: "option_d",
+  optionE: "option_e",
   numericTolerance: "numeric_tolerance",
   explanationMd: "explanation_md",
   source: "source",
 }
-const OPTION_FIELDS: (keyof UpdateQuestionRequest)[] = ["optionA", "optionB", "optionC", "optionD"]
+const OPTION_FIELDS: (keyof UpdateQuestionRequest)[] = ["optionA", "optionB", "optionC", "optionD", "optionE"]
 
 export type UpdateOutcome =
   | { ok: true; question: QuestionFull }
@@ -125,9 +126,9 @@ export async function updateQuestion(
   patch: UpdateQuestionRequest
 ): Promise<UpdateOutcome> {
   const current = await db
-    .prepare("SELECT format, used_in_quiz_id FROM questions WHERE id = ?")
+    .prepare("SELECT format, used_in_quiz_id, option_e FROM questions WHERE id = ?")
     .bind(id)
-    .first<{ format: string; used_in_quiz_id: string | null }>()
+    .first<{ format: string; used_in_quiz_id: string | null; option_e: string | null }>()
   if (!current) return { ok: false, reason: "not_found" }
 
   const fields = Object.keys(patch) as (keyof UpdateQuestionRequest)[]
@@ -135,6 +136,14 @@ export async function updateQuestion(
   if (touchesOptions && current.format !== "mcq") return { ok: false, reason: "invalid_field" }
   if (fields.includes("numericTolerance") && current.format !== "tita") return { ok: false, reason: "invalid_field" }
   if (touchesOptions && current.used_in_quiz_id !== null) return { ok: false, reason: "invalid_field" }
+  // Option E can be reworded on a 5-option question, never added to a 4-option one or cleared
+  // (its correct letter may be E).
+  if (fields.includes("optionE")) {
+    const next = patch.optionE
+    if (current.option_e === null || typeof next !== "string" || next.trim().length === 0) {
+      return { ok: false, reason: "invalid_field" }
+    }
+  }
 
   if (fields.length === 0) {
     const row = await db

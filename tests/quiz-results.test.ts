@@ -61,6 +61,7 @@ async function makeQuestion(type: QuizType, correctOption: "A" | "B" | "C" | "D"
     optionB: "Opt B",
     optionC: "Opt C",
     optionD: "Opt D",
+    optionE: null,
     correctOption,
     numericAnswer: null,
     numericTolerance: null,
