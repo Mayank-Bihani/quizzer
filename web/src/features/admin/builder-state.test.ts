@@ -25,6 +25,7 @@ function question(id: string, overrides: Partial<QuestionFull> = {}): QuestionFu
     optionB: "B",
     optionC: "C",
     optionD: "D",
+    optionE: null,
     correctOption: "A",
     numericAnswer: null,
     numericTolerance: null,

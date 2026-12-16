@@ -1,6 +1,6 @@
 // QUIZZING results: finalize expired runs via the runtime closure path, rank stored totals and publish board atomically, participant review with separate unit timings, history and report queries. No duplicate answer-write path — QUIZZING.md §6-7.
 
-import type { CloseResult, LeaderboardRow, QuizStatus, QuizType, UnitCloseReason } from "../core/contracts"
+import type { CloseResult, LeaderboardRow, OptionLetter, QuizStatus, QuizType, UnitCloseReason } from "../core/contracts"
 import { assignDenseRanks, type RankableParticipant } from "../core/leaderboard"
 import { getRuntimeQuizMeta, type RuntimeQuizMeta } from "./play"
 import { settleExpiredUnit } from "./play-units"
@@ -212,7 +212,7 @@ export async function getQuizStructure(db: D1Database, quizId: string): Promise<
 export type ViewerAnswerRow = {
   position: number
   status: "answered" | "skipped" | "unanswered"
-  chosenOption: "A" | "B" | "C" | "D" | null
+  chosenOption: OptionLetter | null
   numericValue: number | null
   isCorrect: boolean | null
   marks: number
@@ -225,7 +225,7 @@ export async function getViewerAnswers(db: D1Database, quizId: string, userId: s
     .all<{
       position: number
       status: "answered" | "skipped" | "unanswered"
-      chosen_option: "A" | "B" | "C" | "D" | null
+      chosen_option: OptionLetter | null
       numeric_value: number | null
       is_correct: number | null
       marks: number
@@ -265,7 +265,7 @@ export async function getRoomUnitAverages(db: D1Database, quizId: string): Promi
   return results.map((r) => ({ unitPosition: r.unit_position, avgElapsedMs: r.avg_ms }))
 }
 
-export type McqTally = { position: number; counts: Record<"A" | "B" | "C" | "D", number> }
+export type McqTally = { position: number; counts: Record<OptionLetter, number> }
 
 // The full participant roster crossed with answered MCQ choices — never a plain GROUP BY over
 // existing answer rows alone, so a missing row still counts toward the denominator via the
@@ -278,11 +278,11 @@ export async function getMcqTallies(db: D1Database, quizId: string): Promise<Mcq
        GROUP BY position, chosen_option`
     )
     .bind(quizId)
-    .all<{ position: number; chosen_option: "A" | "B" | "C" | "D"; n: number }>()
+    .all<{ position: number; chosen_option: OptionLetter; n: number }>()
 
-  const byPosition = new Map<number, Record<"A" | "B" | "C" | "D", number>>()
+  const byPosition = new Map<number, Record<OptionLetter, number>>()
   for (const row of results) {
-    const counts = byPosition.get(row.position) ?? { A: 0, B: 0, C: 0, D: 0 }
+    const counts = byPosition.get(row.position) ?? { A: 0, B: 0, C: 0, D: 0, E: 0 }
     counts[row.chosen_option] = row.n
     byPosition.set(row.position, counts)
   }

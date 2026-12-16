@@ -10,6 +10,7 @@
 
 import type {
   QuizType,
+  OptionLetter,
   QuizStatus,
   Role,
   Difficulty,
@@ -192,6 +193,7 @@ export type UpdateQuestionRequest = Partial<
     | 'optionB'
     | 'optionC'
     | 'optionD'
+    | 'optionE'
     | 'numericTolerance'
     | 'explanationMd'
     | 'source'
@@ -451,7 +453,7 @@ export type LeaderboardResponse = {
 
 export type McqDistribution = {
   participantCount: number
-  optionCounts: Record<'A' | 'B' | 'C' | 'D', number>
+  optionCounts: Record<OptionLetter, number>
   notAnsweredCount: number
 }
 
@@ -469,6 +471,7 @@ export type QuestionReviewRow = {
     | 'optionB'
     | 'optionC'
     | 'optionD'
+    | 'optionE'
     | 'correctOption'
     | 'numericAnswer'
     | 'numericTolerance'

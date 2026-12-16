@@ -48,6 +48,7 @@ async function makeStandalone(type: QuizType): Promise<QuestionFull> {
     optionB: "B",
     optionC: "C",
     optionD: "D",
+    optionE: null,
     correctOption: "A",
     numericAnswer: null,
     numericTolerance: null,

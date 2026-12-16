@@ -144,6 +144,24 @@ describe("parseSubmitUnitRequest — MCQ/TITA discriminants", () => {
     expect(parseSubmitUnitRequest(body, mcqManifest).ok).toBe(false)
   })
 
+  it("accepts E only for a 5-option MCQ", () => {
+    const fiveOption: UnitManifestEntry[] = [
+      { position: 1, format: "mcq", optionCount: 5 },
+      { position: 2, format: "tita" },
+    ]
+    const withE = (letter: string) => ({
+      submissionId: "sub-1",
+      reason: "complete",
+      answers: [
+        { position: 1, status: "answered", format: "mcq", chosenOption: letter },
+        { position: 2, status: "skipped" },
+      ],
+    })
+    expect(parseSubmitUnitRequest(withE("E"), fiveOption).ok).toBe(true)
+    expect(parseSubmitUnitRequest(withE("F"), fiveOption).ok).toBe(false)
+    expect(parseSubmitUnitRequest(withE("E"), mcqManifest).ok).toBe(false) // 4-option default
+  })
+
   it("rejects an invalid MCQ option", () => {
     const body = {
       submissionId: "sub-1",

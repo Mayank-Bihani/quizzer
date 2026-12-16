@@ -30,6 +30,10 @@ export type PassageContent = {
   imageUrl: string | null
 }
 
+// MCQ option letters. E exists only on 5-option questions (XAT); 4-option questions stop at D.
+export type OptionLetter = 'A' | 'B' | 'C' | 'D' | 'E'
+export const OPTION_LETTERS: readonly OptionLetter[] = ['A', 'B', 'C', 'D', 'E']
+
 // Full content is permitted in admin responses and unlocked participant reviews only.
 export type QuestionFull = {
   id: string
@@ -46,7 +50,8 @@ export type QuestionFull = {
   optionB: string | null
   optionC: string | null
   optionD: string | null
-  correctOption: 'A' | 'B' | 'C' | 'D' | null
+  optionE: string | null // XAT-style fifth option; null for 4-option questions
+  correctOption: OptionLetter | null
   numericAnswer: number | null
   numericTolerance: number | null
   explanationMd: string
@@ -109,7 +114,7 @@ export type ServedQuestion = {
   format: QuestionFormat
   bodyMd: string
   imageUrl: string | null
-  options: [string, string, string, string] | null
+  options: [string, string, string, string] | [string, string, string, string, string] | null
 }
 
 // Safe shared KV payload. No participant timestamps or unpublished solutions.
@@ -131,7 +136,7 @@ export type ServedUnit = UnitContent & {
 }
 
 export type UnitAnswer =
-  | { position: number; status: 'answered'; format: 'mcq'; chosenOption: 'A' | 'B' | 'C' | 'D' }
+  | { position: number; status: 'answered'; format: 'mcq'; chosenOption: OptionLetter }
   | { position: number; status: 'answered'; format: 'tita'; numericValue: number }
   | { position: number; status: 'skipped' }
   | { position: number; status: 'unanswered' } // timeout submission only

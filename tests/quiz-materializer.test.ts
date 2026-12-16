@@ -52,6 +52,7 @@ async function makeStandalone(type: QuizType, difficulty: Difficulty, topic = "T
     optionB: "B",
     optionC: "C",
     optionD: "D",
+    optionE: null,
     correctOption: "A",
     numericAnswer: null,
     numericTolerance: null,

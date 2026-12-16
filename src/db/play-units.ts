@@ -2,11 +2,13 @@
 // the receipt, then one unconditional batch commits answers + participant aggregates + the
 // next-unit-or-finish transition — QUIZZING.md §5; AC-9/10/11/12 (Sprint 4 packet).
 
+import type { OptionLetter } from "../core/contracts"
+
 export type AnswerWrite = {
   questionId: string
   position: number
   status: "answered" | "skipped" | "unanswered"
-  chosenOption: "A" | "B" | "C" | "D" | null
+  chosenOption: OptionLetter | null
   numericValue: number | null
   isCorrect: boolean | null
   marks: number
