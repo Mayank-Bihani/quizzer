@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test"
 import { beforeEach, describe, expect, it } from "vitest"
-import type { BankContract, QuestionFull, QuizType } from "../src/core/contracts"
+import type { BankContract, OptionLetter, QuestionFull, QuizType } from "../src/core/contracts"
 import { closeQuizTransaction, getQuizLifecycle, isParticipant, safeCloseAtFor } from "../src/db/results"
 import { getHistory, getLeaderboard, getReview } from "../src/services/quiz-results"
 import { join, submit, type RunDeps } from "../src/services/quiz-run"
@@ -37,14 +37,18 @@ async function insertUser(role: "admin" | "student", name = "User"): Promise<str
   return id
 }
 
-async function makeQuestion(type: QuizType, correctOption: "A" | "B" | "C" | "D" = "A"): Promise<QuestionFull> {
+async function makeQuestion(
+  type: QuizType,
+  correctOption: OptionLetter = "A",
+  optionE: string | null = null
+): Promise<QuestionFull> {
   questionSeq++
   const id = `rq-${questionSeq}`
   await env.DB.prepare(
-    `INSERT INTO questions (id, type, topic, difficulty, format, body_md, option_a, option_b, option_c, option_d, correct_option, explanation_md, created_by, created_at)
-     VALUES (?, ?, 'Topic', 'easy', 'mcq', ?, 'Opt A', 'Opt B', 'Opt C', 'Opt D', ?, 'Explanation', ?, ?)`
+    `INSERT INTO questions (id, type, topic, difficulty, format, body_md, option_a, option_b, option_c, option_d, option_e, correct_option, explanation_md, created_by, created_at)
+     VALUES (?, ?, 'Topic', 'easy', 'mcq', ?, 'Opt A', 'Opt B', 'Opt C', 'Opt D', ?, ?, 'Explanation', ?, ?)`
   )
-    .bind(id, type, `Body ${questionSeq}`, correctOption, creatorId, Date.now())
+    .bind(id, type, `Body ${questionSeq}`, optionE, correctOption, creatorId, Date.now())
     .run()
   return {
     id,
@@ -61,6 +65,7 @@ async function makeQuestion(type: QuizType, correctOption: "A" | "B" | "C" | "D"
     optionB: "Opt B",
     optionC: "Opt C",
     optionD: "Opt D",
+    optionE,
     correctOption,
     numericAnswer: null,
     numericTolerance: null,
@@ -378,6 +383,53 @@ describe("getReview (service) — outcomes and distribution", () => {
     }
     expect(byPosition[1]?.distribution?.optionCounts.A).toBe(1)
     expect(byPosition[3]?.distribution?.notAnsweredCount).toBe(1) // the skip
+  })
+
+
+  // XAT past-year questions carry five options — the review payload must round-trip option E and
+  // the distribution must count a choice of E, not silently drop it (migrations/0007).
+  it("round-trips a five-option question and counts an E answer in the distribution", async () => {
+    const q = await makeQuestion("quant", "E", "Opt E")
+    const pool = [q]
+    const { quizId, roomCode, endsAt, windowSec } = await createOpenQuiz({
+      seatCap: 5,
+      scheduledAt: Date.now(),
+      joinWindowSec: 600,
+      units: [{ timeLimitSec: 60, questions: [q] }],
+    })
+    const studentId = await insertUser("student")
+    const joinedAt = Date.now()
+
+    const joined = await join(runDeps(pool, joinedAt), roomCode, studentId)
+    expect(joined.kind).toBe("ok")
+    if (joined.kind === "ok" && joined.response.state.status === "active") {
+      expect(joined.response.state.unit.questions[0]?.options).toHaveLength(5)
+    }
+
+    await submit(runDeps(pool, joinedAt + 1000), quizId, studentId, 1, {
+      submissionId: "u1",
+      reason: "complete",
+      answers: [{ position: 1, status: "answered", format: "mcq", chosenOption: "E" }],
+    })
+
+    const after = endsAt + windowSec * 1000 + 10_000
+    const review = await getReview(runDeps(pool, after), quizId, studentId)
+    expect(review.kind).toBe("ok")
+    if (review.kind !== "ok") return
+
+    const row = review.response.rows[0]
+    expect(row?.distribution?.notAnsweredCount).toBe(0)
+    expect(row?.question.optionE).toBe("Opt E")
+    expect(row?.question.correctOption).toBe("E")
+    expect(row?.yourAnswer?.chosenOption).toBe("E")
+    expect(row?.outcome).toBe("correct")
+    expect(row?.distribution?.optionCounts.E).toBe(1)
+    // The denominator still has to add up once a fifth bucket exists.
+    const d = row?.distribution
+    if (d) {
+      const counted = d.optionCounts.A + d.optionCounts.B + d.optionCounts.C + d.optionCounts.D + d.optionCounts.E
+      expect(counted + d.notAnsweredCount).toBe(d.participantCount)
+    }
   })
 
   it("maps a truly unreached unit (never joined that far, quiz closed with time exhausted) to not_reached, not unanswered", async () => {

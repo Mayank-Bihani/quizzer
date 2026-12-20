@@ -1,6 +1,6 @@
 // KV: jwks:*, role:<uid>, unit:<quizId>:<unitPosition> as redacted UnitContent only, board:<quizId|weekStart>, monthboard:<monthStart>. Personal clocks/drafts never in shared content; use fresh values directly on cache miss — MODULES.md.
 
-import type { BoardSummary, UnitContent } from "../core/contracts"
+import type { BoardSummary, ServedQuestion, UnitContent } from "../core/contracts"
 import type { FullRankedBoard } from "../db/results"
 
 function unitCacheKey(quizId: string, unitPosition: number): string {
@@ -42,6 +42,17 @@ export async function getCachedUnitContent(
   }
 }
 
+// Element-by-element copy that keeps the real option count: an MCQ carries 4 options (CAT) or 5
+// (XAT past-year QA/VA). Rebuilding a fixed four here silently dropped option E on the way into
+// KV, so the first cached read served a five-option question as four — and a tuple cast hid it
+// from the compiler. Widen this if ServedQuestion["options"] ever grows another arity.
+function copyOptions(options: ServedQuestion["options"]): ServedQuestion["options"] {
+  if (options === null) return null
+  return options.length === 5
+    ? [options[0], options[1], options[2], options[3], options[4]]
+    : [options[0], options[1], options[2], options[3]]
+}
+
 // Rebuilds the payload field by field. `content` is typed UnitContent, but TypeScript's
 // structural typing would silently accept a ServedUnit here too (it has every UnitContent field
 // plus participant clocks) — spreading it would leak those clocks into shared KV. Never spread.
@@ -67,7 +78,7 @@ export async function putCachedUnitContent(
       format: q.format,
       bodyMd: q.bodyMd,
       imageUrl: q.imageUrl,
-      options: q.options === null ? null : ([q.options[0], q.options[1], q.options[2], q.options[3]] as [string, string, string, string]),
+      options: copyOptions(q.options),
     })),
   }
   try {

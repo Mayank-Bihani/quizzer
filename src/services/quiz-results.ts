@@ -158,13 +158,16 @@ export async function getReview(deps: ResultsDeps, quizId: string, userId: strin
         outcome = reachedUnitPositions.has(unit.unitPosition) ? "unanswered" : "not_reached"
       }
 
-      const counts = mcqByPosition.get(position)
+      const optionCounts = mcqByPosition.get(position) ?? { A: 0, B: 0, C: 0, D: 0, E: 0 }
       const distribution: McqDistribution | null =
         question.format === "mcq"
           ? {
               participantCount,
-              optionCounts: counts ?? { A: 0, B: 0, C: 0, D: 0 },
-              notAnsweredCount: participantCount - ((counts?.A ?? 0) + (counts?.B ?? 0) + (counts?.C ?? 0) + (counts?.D ?? 0)),
+              optionCounts,
+              // Sum every bucket rather than a hardcoded A..D: a letter left out of this sum is
+              // silently reported as "not answered", which is exactly what happened to E when
+              // five-option questions landed (migrations/0007_five_option_mcq.sql).
+              notAnsweredCount: participantCount - Object.values(optionCounts).reduce((sum, n) => sum + n, 0),
             }
           : null
 
@@ -181,6 +184,7 @@ export async function getReview(deps: ResultsDeps, quizId: string, userId: strin
           optionB: question.optionB,
           optionC: question.optionC,
           optionD: question.optionD,
+          optionE: question.optionE,
           correctOption: question.correctOption,
           numericAnswer: question.numericAnswer,
           numericTolerance: question.numericTolerance,
