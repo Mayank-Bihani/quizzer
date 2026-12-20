@@ -256,6 +256,7 @@ This table is also what makes `editMessageText` (live seat count on the TG-3 pos
 | `TELEGRAM_CHAT_ID` | Worker var | The supergroup, negative integer. Separate group for staging |
 | `TELEGRAM_ALERT_CHAT_ID` | Worker var; required in production | Where `observability` sends failure alerts — must **not** be the student group |
 | `TELEGRAM_ENABLED` | Worker var | Kill switch. Off in local dev so `wrangler dev` never posts to a real group |
+| `TELEGRAM_MONTHLY_ENABLED` | Worker var | The monthly leaderboard post only, independent of the kill switch. When it is not `"true"`, the monthly board is still computed, published and served in-app — only its Telegram post is suppressed. Gated at composition time by handing the monthly sweep a contract over the no-op client, so the post still claims and records its `telegram_posts` row and re-enabling cannot backfill a burst of past months |
 
 A real bot token in a local `.dev.vars` pointed at the real group is the most likely way to spam
 100 students during development. The kill switch defaults to off.

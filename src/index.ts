@@ -127,6 +127,15 @@ async function scheduled(controller: ScheduledController, env: Bindings): Promis
   }
 
   const telegram = createTelegramContract(env.DB, createStudentBotClient(env), env.TELEGRAM_CHAT_ID ?? "")
+  // The monthly leaderboard post is switched off separately from the rest (TELEGRAM.md §8), gated
+  // the same way TELEGRAM_ENABLED is: at composition time, by handing the monthly sweep a contract
+  // over the no-op client. The board still computes, publishes and serves in-app — only the post
+  // is suppressed. It still claims and records its telegram_posts row, exactly as the globally
+  // disabled path does, so switching monthly back on cannot backfill a burst of past months.
+  const monthlyTelegram =
+    env.TELEGRAM_MONTHLY_ENABLED === "true"
+      ? telegram
+      : createTelegramContract(env.DB, createNoOpBotClient(), env.TELEGRAM_CHAT_ID ?? "")
 
   if (controller.cron === HOURLY_CRON) {
     const now = Date.now()
@@ -140,7 +149,7 @@ async function scheduled(controller: ScheduledController, env: Bindings): Promis
       alertEmailAddress: env.EMAIL_ALERT_ADDRESS ?? null,
     })
     await runWeeklyRetrySweep((weekStart) => computeWeeklyBoards({ db: env.DB, kv: env.CACHE }, weekStart), mostRecentlyElapsedWeekStart(now), telegram)
-    await runMonthlyRetrySweep((monthStart) => computeMonthlyBoards({ db: env.DB, kv: env.CACHE }, monthStart), mostRecentlyElapsedMonthStart(now), telegram)
+    await runMonthlyRetrySweep((monthStart) => computeMonthlyBoards({ db: env.DB, kv: env.CACHE }, monthStart), mostRecentlyElapsedMonthStart(now), monthlyTelegram)
     return
   }
 

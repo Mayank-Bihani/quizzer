@@ -27,6 +27,10 @@ export type Bindings = {
   // for people outside the group. Not required when TELEGRAM_ENABLED is on: an empty list simply
   // means nobody is mirrored. Never @usernames — see parseDmChatIds in services/telegram.ts.
   TELEGRAM_DM_CHAT_IDS?: string
+  // Per-kind switch for the monthly leaderboard post, independent of TELEGRAM_ENABLED: the
+  // monthly board is still computed, published and served in-app when this is off, only its
+  // Telegram post is suppressed. Off unless explicitly "true".
+  TELEGRAM_MONTHLY_ENABLED?: string
 }
 
 export type Variables = {
