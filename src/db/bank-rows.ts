@@ -1,7 +1,14 @@
 // Shared D1 row shapes and QuestionFull/PassageSummary mappers for the BANK persistence files —
 // kept in one place so imageUrl derivation and field allowlisting never drift between them.
 
-import type { Difficulty, PassageContent, QuestionFormat, QuestionFull, QuizType } from "../core/contracts"
+import type {
+  Difficulty,
+  OptionLetter,
+  PassageContent,
+  QuestionFormat,
+  QuestionFull,
+  QuizType,
+} from "../core/contracts"
 import type { PassageSummary } from "../core/api"
 import { imageUrl } from "../services/images"
 
@@ -20,7 +27,8 @@ export type QuestionRow = {
   option_b: string | null
   option_c: string | null
   option_d: string | null
-  correct_option: "A" | "B" | "C" | "D" | null
+  option_e: string | null
+  correct_option: OptionLetter | null
   numeric_answer: number | null
   numeric_tolerance: number | null
   explanation_md: string
@@ -44,7 +52,8 @@ export type PassageRow = {
 // avoids N+1 passage reads.
 export const QUESTION_JOIN_PASSAGE_SELECT = `
   q.id, q.type, q.topic, q.subtopic, q.difficulty, q.format, q.passage_id, q.group_position,
-  q.body_md, q.image_key, q.option_a, q.option_b, q.option_c, q.option_d, q.correct_option,
+  q.body_md, q.image_key, q.option_a, q.option_b, q.option_c, q.option_d, q.option_e,
+  q.correct_option,
   q.numeric_answer, q.numeric_tolerance, q.explanation_md, q.source, q.used_in_quiz_id,
   q.used_in_quiz_number,
   p.title AS p_title, p.body_md AS p_body_md, p.image_key AS p_image_key
@@ -82,6 +91,7 @@ export function toQuestionFull(row: JoinedQuestionRow): QuestionFull {
     optionB: row.option_b,
     optionC: row.option_c,
     optionD: row.option_d,
+    optionE: row.option_e,
     correctOption: row.correct_option,
     numericAnswer: row.numeric_answer,
     numericTolerance: row.numeric_tolerance,

@@ -37,6 +37,7 @@ import {
 import {
   formatDateTime,
   formatDuration,
+  mcqOptionEntries,
   quizTypeLabels,
 } from "../../lib/format";
 import {
@@ -420,6 +421,9 @@ export function QuestionEditorPage() {
             optionB: nullable(form.get("optionB")),
             optionC: nullable(form.get("optionC")),
             optionD: nullable(form.get("optionD")),
+            ...(question.optionE === null
+              ? {}
+              : { optionE: nullable(form.get("optionE")) }),
           }
         : { numericTolerance: Number(form.get("numericTolerance")) }),
     };
@@ -432,12 +436,7 @@ export function QuestionEditorPage() {
       setSaving(false);
     }
   };
-  const optionValues = {
-    A: question.optionA,
-    B: question.optionB,
-    C: question.optionC,
-    D: question.optionD,
-  };
+  const optionEntries = mcqOptionEntries(question);
   return (
     <>
       <PageHeader
@@ -486,7 +485,7 @@ export function QuestionEditorPage() {
             />
           </label>
           {question.format === "mcq" ? (
-            (["A", "B", "C", "D"] as const).map((letter) => (
+            optionEntries.map(({ letter, text }) => (
               <label className="field" key={letter}>
                 <span>
                   Option {letter}
@@ -495,7 +494,7 @@ export function QuestionEditorPage() {
                 <input
                   className="inp"
                   name={`option${letter}`}
-                  defaultValue={optionValues[letter] ?? ""}
+                  defaultValue={text}
                   required
                 />
               </label>
@@ -1567,20 +1566,12 @@ function UnitPreview({ unit }: { unit: PickUnit }) {
           )}
           {question.format === "mcq" ? (
             <ul className="tiny">
-              {(["A", "B", "C", "D"] as const).map((letter) => {
-                const value = {
-                  A: question.optionA,
-                  B: question.optionB,
-                  C: question.optionC,
-                  D: question.optionD,
-                }[letter];
-                return (
-                  <li key={letter}>
-                    {letter}. <MathText text={value ?? ""} />
-                    {question.correctOption === letter ? " · correct" : ""}
-                  </li>
-                );
-              })}
+              {mcqOptionEntries(question).map(({ letter, text }) => (
+                <li key={letter}>
+                  {letter}. <MathText text={text} />
+                  {question.correctOption === letter ? " · correct" : ""}
+                </li>
+              ))}
             </ul>
           ) : (
             <p className="tiny">

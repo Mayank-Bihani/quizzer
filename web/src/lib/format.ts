@@ -1,4 +1,10 @@
-import type { QuizType } from "../../../src/core/contracts";
+import type {
+  OptionLetter,
+  QuestionFull,
+  QuizType,
+} from "../../../src/core/contracts";
+
+const OPTION_LETTERS: readonly OptionLetter[] = ["A", "B", "C", "D", "E"];
 
 export const quizTypeLabels: Record<QuizType, string> = {
   verbal: "Verbal",
@@ -30,4 +36,27 @@ export function initials(name: string): string {
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase() ?? "")
     .join("");
+}
+
+// An MCQ carries 4 options (CAT) or 5 (XAT past-year QA/VA, where optionE is non-null) —
+// migrations/0007_five_option_mcq.sql. Every option list in the UI letters by index off this, so
+// a four-option question never renders a blank fifth row.
+export function mcqOptionEntries(
+  question: Pick<
+    QuestionFull,
+    "optionA" | "optionB" | "optionC" | "optionD" | "optionE"
+  >,
+): { letter: OptionLetter; text: string }[] {
+  const texts = [
+    question.optionA,
+    question.optionB,
+    question.optionC,
+    question.optionD,
+    question.optionE,
+  ];
+  return texts.flatMap((text, index) =>
+    text === null
+      ? []
+      : [{ letter: OPTION_LETTERS[index] as OptionLetter, text }],
+  );
 }

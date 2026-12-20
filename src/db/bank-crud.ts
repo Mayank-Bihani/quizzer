@@ -109,11 +109,18 @@ const PATCH_COLUMN_BY_FIELD: Record<keyof UpdateQuestionRequest, string> = {
   optionB: "option_b",
   optionC: "option_c",
   optionD: "option_d",
+  optionE: "option_e",
   numericTolerance: "numeric_tolerance",
   explanationMd: "explanation_md",
   source: "source",
 }
-const OPTION_FIELDS: (keyof UpdateQuestionRequest)[] = ["optionA", "optionB", "optionC", "optionD"]
+const OPTION_FIELDS: (keyof UpdateQuestionRequest)[] = [
+  "optionA",
+  "optionB",
+  "optionC",
+  "optionD",
+  "optionE",
+]
 
 export type UpdateOutcome =
   | { ok: true; question: QuestionFull }

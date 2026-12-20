@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test"
 import { beforeEach, describe, expect, it } from "vitest"
-import type { BankContract, QuestionFull, QuizType, UnitKind } from "../src/core/contracts"
+import type { BankContract, OptionLetter, QuestionFull, QuizType, UnitKind } from "../src/core/contracts"
 import { listDueClose, listDuePrepare } from "../src/db/play"
 import {
   current,
@@ -57,7 +57,7 @@ async function insertPassage(type: QuizType): Promise<string> {
 }
 
 type QuestionSpec =
-  | { format: "mcq"; correctOption: "A" | "B" | "C" | "D" }
+  | { format: "mcq"; correctOption: OptionLetter; optionE?: string }
   | { format: "tita"; numericAnswer: number; numericTolerance: number }
 
 async function makeQuestion(type: QuizType, spec: QuestionSpec, passageId: string | null = null): Promise<QuestionFull> {
@@ -65,8 +65,8 @@ async function makeQuestion(type: QuizType, spec: QuestionSpec, passageId: strin
   const id = `q-${questionSeq}`
   const isMcq = spec.format === "mcq"
   await env.DB.prepare(
-    `INSERT INTO questions (id, type, topic, difficulty, format, passage_id, body_md, option_a, option_b, option_c, option_d, correct_option, numeric_answer, numeric_tolerance, explanation_md, created_by, created_at)
-     VALUES (?, ?, 'Topic', 'easy', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Explanation', ?, ?)`
+    `INSERT INTO questions (id, type, topic, difficulty, format, passage_id, body_md, option_a, option_b, option_c, option_d, option_e, correct_option, numeric_answer, numeric_tolerance, explanation_md, created_by, created_at)
+     VALUES (?, ?, 'Topic', 'easy', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Explanation', ?, ?)`
   )
     .bind(
       id,
@@ -78,6 +78,7 @@ async function makeQuestion(type: QuizType, spec: QuestionSpec, passageId: strin
       isMcq ? "Option B" : null,
       isMcq ? "Option C" : null,
       isMcq ? "Option D" : null,
+      isMcq ? (spec.optionE ?? null) : null,
       isMcq ? spec.correctOption : null,
       isMcq ? null : spec.numericAnswer,
       isMcq ? null : spec.numericTolerance,
@@ -100,6 +101,7 @@ async function makeQuestion(type: QuizType, spec: QuestionSpec, passageId: strin
     optionB: isMcq ? "Option B" : null,
     optionC: isMcq ? "Option C" : null,
     optionD: isMcq ? "Option D" : null,
+    optionE: isMcq ? (spec.optionE ?? null) : null,
     correctOption: isMcq ? spec.correctOption : null,
     numericAnswer: isMcq ? null : spec.numericAnswer,
     numericTolerance: isMcq ? null : spec.numericTolerance,
@@ -579,6 +581,64 @@ describe("submit", () => {
       .first<{ total_score: number; correct_count: number }>()
     expect(participant?.total_score).toBe(4)
     expect(participant?.correct_count).toBe(1)
+  })
+
+  // XAT past-year QA/VA ship five options — migrations/0007_five_option_mcq.sql.
+  it("serves five options and grades E as correct on a five-option question", async () => {
+    const q1 = await makeQuestion("quant", { format: "mcq", correctOption: "E", optionE: "Option E" })
+    const { quizId, roomCode } = await createScheduledQuiz({
+      type: "quant",
+      seatCap: 5,
+      scheduledAt: T0,
+      joinWindowSec: 600,
+      marksCorrect: 4,
+      marksWrong: -1,
+      units: [{ kind: "standalone", timeLimitSec: 60, questions: [q1] }],
+      status: "open",
+    })
+    const studentId = await insertUser("student")
+    const joined = await join(stableDeps([q1], T0 + 1000), roomCode, studentId)
+    expect(joined.kind).toBe("ok")
+    if (joined.kind === "ok" && joined.response.state.status === "active") {
+      expect(joined.response.state.unit.questions[0]?.options).toEqual([
+        "Option A",
+        "Option B",
+        "Option C",
+        "Option D",
+        "Option E",
+      ])
+    }
+
+    const result = await submit(stableDeps([q1], T0 + 5000), quizId, studentId, 1, {
+      submissionId: "sub-1",
+      reason: "complete",
+      answers: [{ position: 1, status: "answered", format: "mcq", chosenOption: "E" }],
+    })
+    expect(result.kind).toBe("ok")
+    const participant = await env.DB.prepare("SELECT total_score, correct_count FROM participants WHERE quiz_id=? AND user_id=?")
+      .bind(quizId, studentId)
+      .first<{ total_score: number; correct_count: number }>()
+    expect(participant?.total_score).toBe(4)
+    expect(participant?.correct_count).toBe(1)
+
+    const answer = await env.DB.prepare("SELECT chosen_option FROM answers WHERE quiz_id=? AND user_id=? AND position=1")
+      .bind(quizId, studentId)
+      .first<{ chosen_option: string }>()
+    expect(answer?.chosen_option).toBe("E")
+  })
+
+  it("rejects E on a four-option question with 400 and writes nothing", async () => {
+    const { quizId, studentId, pool } = await setup()
+    const result = await submit(stableDeps(pool, T0 + 2000), quizId, studentId, 1, {
+      submissionId: "sub-1",
+      reason: "complete",
+      answers: [{ position: 1, status: "answered", format: "mcq", chosenOption: "E" }],
+    })
+    expect(result.kind).toBe("invalid")
+    const answers = await env.DB.prepare("SELECT COUNT(*) AS n FROM answers WHERE quiz_id=? AND user_id=?")
+      .bind(quizId, studentId)
+      .first<{ n: number }>()
+    expect(answers?.n).toBe(0)
   })
 
   it("grades a wrong TITA answer within reach of tolerance boundary as correct", async () => {

@@ -3,9 +3,26 @@ import { canonicalizeSubmission, parseSubmitUnitRequest, type UnitManifestEntry 
 import { GROUP_MAX_SIZE, MAX_UNIT_ANSWERS } from "../src/core/config"
 
 const mcqManifest: UnitManifestEntry[] = [
-  { position: 1, format: "mcq" },
-  { position: 2, format: "tita" },
+  { position: 1, format: "mcq", optionCount: 4 },
+  { position: 2, format: "tita", optionCount: 0 },
 ]
+
+// XAT past-year QA/VA ships five options — migrations/0007_five_option_mcq.sql.
+const fiveOptionManifest: UnitManifestEntry[] = [
+  { position: 1, format: "mcq", optionCount: 5 },
+  { position: 2, format: "tita", optionCount: 0 },
+]
+
+function bodyChoosing(chosenOption: string) {
+  return {
+    submissionId: "sub-1",
+    reason: "complete",
+    answers: [
+      { position: 1, status: "answered", format: "mcq", chosenOption },
+      { position: 2, status: "skipped" },
+    ],
+  }
+}
 
 function validCompleteBody() {
   return {
@@ -78,7 +95,7 @@ describe("parseSubmitUnitRequest — batch size tracks GROUP_MAX_SIZE", () => {
     }
   }
   const manifestOfSize = (size: number): UnitManifestEntry[] =>
-    Array.from({ length: size }, (_, i) => ({ position: i + 1, format: "mcq" as const }))
+    Array.from({ length: size }, (_, i) => ({ position: i + 1, format: "mcq" as const, optionCount: 4 }))
 
   it("keeps MAX_UNIT_ANSWERS equal to GROUP_MAX_SIZE", () => {
     expect(MAX_UNIT_ANSWERS).toBe(GROUP_MAX_SIZE)
@@ -145,15 +162,17 @@ describe("parseSubmitUnitRequest — MCQ/TITA discriminants", () => {
   })
 
   it("rejects an invalid MCQ option", () => {
-    const body = {
-      submissionId: "sub-1",
-      reason: "complete",
-      answers: [
-        { position: 1, status: "answered", format: "mcq", chosenOption: "E" },
-        { position: 2, status: "skipped" },
-      ],
-    }
-    expect(parseSubmitUnitRequest(body, mcqManifest).ok).toBe(false)
+    expect(parseSubmitUnitRequest(bodyChoosing("Z"), mcqManifest).ok).toBe(false)
+    expect(parseSubmitUnitRequest(bodyChoosing(""), mcqManifest).ok).toBe(false)
+  })
+
+  it("rejects E on a four-option question but accepts it on a five-option one", () => {
+    expect(parseSubmitUnitRequest(bodyChoosing("E"), mcqManifest).ok).toBe(false)
+    expect(parseSubmitUnitRequest(bodyChoosing("E"), fiveOptionManifest).ok).toBe(true)
+  })
+
+  it("rejects a sixth option letter on a five-option question", () => {
+    expect(parseSubmitUnitRequest(bodyChoosing("F"), fiveOptionManifest).ok).toBe(false)
   })
 
   it("rejects a nonfinite TITA value", () => {

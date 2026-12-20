@@ -1,7 +1,7 @@
 // CSV parse + validate, pure (string in, validated structure or errors by line out) — PLAN.md §"Question bank / CSV format"; BANK.md §3
 
 import Papa from "papaparse"
-import type { Difficulty, QuestionFormat, QuizType } from "./contracts"
+import type { Difficulty, OptionLetter, QuestionFormat, QuizType } from "./contracts"
 import { GROUP_MAX_SIZE, GROUP_MIN_SIZE } from "./config"
 
 const CANONICAL_COLUMNS = [
@@ -24,9 +24,15 @@ const CANONICAL_COLUMNS = [
   "source",
 ] as const
 
+// Read when present, never required: every CSV authored before five-option support (the whole CAT
+// bank, fixtures/bank-template.csv) is a 17-column file, and validateHeader demands each canonical
+// column. XAT past-year papers add `option_e` — migrations/0007_five_option_mcq.sql.
+const OPTIONAL_COLUMNS = ["option_e"] as const
+const READABLE_COLUMNS = [...CANONICAL_COLUMNS, ...OPTIONAL_COLUMNS] as const
+
 const TYPES: readonly QuizType[] = ["verbal", "quant", "lr"]
 const DIFFICULTIES: readonly Difficulty[] = ["easy", "medium", "hard"]
-const OPTION_LETTERS = ["A", "B", "C", "D"] as const
+const OPTION_LETTERS = ["A", "B", "C", "D", "E"] as const
 
 export type ImportRowError = { line: number; message: string }
 
@@ -54,7 +60,8 @@ export type NormalizedQuestion = {
   optionB: string | null
   optionC: string | null
   optionD: string | null
-  correctOption: "A" | "B" | "C" | "D" | null
+  optionE: string | null
+  correctOption: OptionLetter | null
   numericAnswer: number | null
   numericTolerance: number | null
   explanationMd: string
@@ -69,7 +76,7 @@ export type ParsedImport = {
   errors: ImportRowError[]
 }
 
-type Cells = Record<(typeof CANONICAL_COLUMNS)[number], string>
+type Cells = Record<(typeof READABLE_COLUMNS)[number], string>
 
 /**
  * For each record index (0 = header, 1 = first data row, ...), the physical 1-based line on
@@ -115,7 +122,7 @@ function isDifficulty(value: string): value is Difficulty {
   return (DIFFICULTIES as readonly string[]).includes(value)
 }
 
-function isOptionLetter(value: string): value is "A" | "B" | "C" | "D" {
+function isOptionLetter(value: string): value is OptionLetter {
   return (OPTION_LETTERS as readonly string[]).includes(value)
 }
 
@@ -126,12 +133,17 @@ function validateHeader(headerRow: string[]): ImportRowError[] {
     if (occurrences === 0) errors.push({ line: 0, message: `Missing required column "${column}"` })
     else if (occurrences > 1) errors.push({ line: 0, message: `Duplicate column "${column}"` })
   }
+  for (const column of OPTIONAL_COLUMNS) {
+    if (headerRow.filter((h) => h.trim() === column).length > 1) {
+      errors.push({ line: 0, message: `Duplicate column "${column}"` })
+    }
+  }
   return errors
 }
 
 function cellsFromRow(headerRow: string[], dataRow: string[]): Cells {
   const cells = {} as Cells
-  for (const column of CANONICAL_COLUMNS) {
+  for (const column of READABLE_COLUMNS) {
     const index = headerRow.findIndex((h) => h.trim() === column)
     cells[column] = index === -1 ? "" : (dataRow[index] ?? "").trim()
   }
@@ -149,7 +161,8 @@ function validatePassageRow(cells: Cells, line: number): { passage: NormalizedPa
   if (!passageRef) errors.push({ line, message: "Passage row must set passage_ref" })
 
   const hasOptionsOrAnswer =
-    cells.option_a || cells.option_b || cells.option_c || cells.option_d || cells.correct
+    cells.option_a || cells.option_b || cells.option_c || cells.option_d || cells.option_e ||
+    cells.correct
   if (hasOptionsOrAnswer) errors.push({ line, message: "Passage row must leave options/answer blank" })
 
   if (errors.length > 0 || !isQuizType(type) || !body || !passageRef) {
@@ -184,17 +197,20 @@ function validateQuestionRow(
   if (!isDifficulty(cells.difficulty)) errors.push({ line, message: `Invalid difficulty "${cells.difficulty}"` })
   if (!body) errors.push({ line, message: "Question body must not be empty" })
 
-  let correctOption: "A" | "B" | "C" | "D" | null = null
+  let correctOption: OptionLetter | null = null
   let numericAnswer: number | null = null
   let numericTolerance: number | null = null
 
   if (format === "mcq") {
     const options = [cells.option_a, cells.option_b, cells.option_c, cells.option_d]
     if (options.some((o) => o.trim().length === 0)) {
-      errors.push({ line, message: "MCQ rows require exactly 4 non-empty options" })
+      errors.push({ line, message: "MCQ rows require 4 non-empty options (option_e optional)" })
     }
+    const hasFifthOption = cells.option_e.trim().length > 0
     if (!isOptionLetter(cells.correct)) {
-      errors.push({ line, message: `MCQ "correct" must be one of A-D, got "${cells.correct}"` })
+      errors.push({ line, message: `MCQ "correct" must be one of A-E, got "${cells.correct}"` })
+    } else if (cells.correct === "E" && !hasFifthOption) {
+      errors.push({ line, message: 'MCQ "correct" is E but option_e is blank' })
     } else {
       correctOption = cells.correct
     }
@@ -214,7 +230,10 @@ function validateQuestionRow(
     } else {
       numericTolerance = parsedTolerance
     }
-    if (cells.option_a || cells.option_b || cells.option_c || cells.option_d || cells.correct) {
+    if (
+      cells.option_a || cells.option_b || cells.option_c || cells.option_d || cells.option_e ||
+      cells.correct
+    ) {
       errors.push({ line, message: "TITA rows must leave options/correct blank" })
     }
   } else {
@@ -240,6 +259,7 @@ function validateQuestionRow(
       optionB: format === "mcq" ? blankToNull(cells.option_b) : null,
       optionC: format === "mcq" ? blankToNull(cells.option_c) : null,
       optionD: format === "mcq" ? blankToNull(cells.option_d) : null,
+      optionE: format === "mcq" ? blankToNull(cells.option_e) : null,
       correctOption,
       numericAnswer,
       numericTolerance,

@@ -26,6 +26,7 @@ export type QuestionInsert = {
   optionB: string | null
   optionC: string | null
   optionD: string | null
+  optionE: string | null
   correctOption: string | null
   numericAnswer: number | null
   numericTolerance: number | null
@@ -108,9 +109,10 @@ export async function commitImport(
       .prepare(
         `INSERT INTO questions (
            id, type, topic, subtopic, difficulty, format, passage_id, group_position, body_md,
-           image_key, option_a, option_b, option_c, option_d, correct_option, numeric_answer,
-           numeric_tolerance, explanation_md, source, import_id, created_by, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           image_key, option_a, option_b, option_c, option_d, option_e, correct_option,
+           numeric_answer, numeric_tolerance, explanation_md, source, import_id, created_by,
+           created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .bind(
         crypto.randomUUID(),
@@ -127,6 +129,7 @@ export async function commitImport(
         question.optionB,
         question.optionC,
         question.optionD,
+        question.optionE,
         question.correctOption,
         question.numericAnswer,
         question.numericTolerance,

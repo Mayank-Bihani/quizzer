@@ -25,7 +25,11 @@ import {
   SectionBadge,
   useResource,
 } from "../../components/ui";
-import { formatDateTime, quizTypeLabels } from "../../lib/format";
+import {
+  formatDateTime,
+  mcqOptionEntries,
+  quizTypeLabels,
+} from "../../lib/format";
 import { useAuth } from "../../auth/AuthProvider";
 import { FinishCard, HoldingCard } from "./DisclosureCards";
 
@@ -752,12 +756,7 @@ function ReviewCard({
   row: QuestionReviewRow;
   timing?: { elapsedMs: number | null; roomAvgElapsedMs: number | null };
 }) {
-  const options = [
-    row.question.optionA,
-    row.question.optionB,
-    row.question.optionC,
-    row.question.optionD,
-  ];
+  const options = mcqOptionEntries(row.question);
   const distribution = row.distribution;
   const passage = row.question.passage;
   const bodyContent = (
@@ -774,9 +773,7 @@ function ReviewCard({
       )}
       {row.question.format === "mcq" ? (
         <div className="ropts">
-          {options.map((option, index) => {
-            if (option === null) return null;
-            const letter = String.fromCharCode(65 + index);
+          {options.map(({ letter, text: option }) => {
             const correct = letter === row.question.correctOption;
             const chosen = letter === row.yourAnswer?.chosenOption;
             return (
@@ -852,7 +849,7 @@ function ReviewCard({
         </div>
         {distribution && (
           <div className="dist" aria-label="Answer distribution">
-            {(["A", "B", "C", "D"] as const).map((letter) => (
+            {options.map(({ letter }) => (
               <div className="dist__row" key={letter}>
                 <span>{letter}</span>
                 <span className="pbar">

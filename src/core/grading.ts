@@ -1,9 +1,9 @@
 // Is this answer correct? MCQ compare, TITA tolerance — PLAN.md §"Scoring"; QUIZZING.md §12 (Testing)
 
-import type { QuestionFull } from "./contracts"
+import type { OptionLetter, QuestionFull } from "./contracts"
 
 export type GradableAnswer =
-  | { format: "mcq"; chosenOption: "A" | "B" | "C" | "D" }
+  | { format: "mcq"; chosenOption: OptionLetter }
   | { format: "tita"; numericValue: number }
 
 // Missing/inconsistent BANK solution fields are internal invariant failures: the caller must

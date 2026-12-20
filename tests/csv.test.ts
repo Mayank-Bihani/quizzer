@@ -3,6 +3,7 @@ import { parseBankCsv, validateImageReferences } from "../src/core/csv"
 // The Workers test runtime has no real filesystem; Vite's `?raw` import inlines the fixture text
 // at build time instead of relying on `node:fs`, which is sandboxed away here.
 import bankCsvFixture from "../fixtures/bank.csv?raw"
+import bankTemplateFixture from "../fixtures/bank-template.csv?raw"
 
 const HEADER =
   "type,topic,subtopic,difficulty,format,passage_ref,body,image,option_a,option_b,option_c,option_d,correct,numeric_answer,tolerance,explanation,source"
@@ -421,5 +422,83 @@ describe("parseBankCsv — the permanent fixture", () => {
     }
     expect([...verbalGroupSizes.values()].some((size) => size >= 4 && size <= 5)).toBe(true)
     expect([...lrGroupSizes.values()].some((size) => size >= 4 && size <= 5)).toBe(true)
+  })
+})
+
+// XAT past-year QA/VA papers ship five options — migrations/0007_five_option_mcq.sql. `option_e`
+// is read when present and never required, so the whole pre-existing CAT bank stays importable.
+describe("parseBankCsv — five-option MCQs", () => {
+  const FIVE_COLUMNS = [...COLUMNS, "option_e"]
+  const FIVE_HEADER = HEADER + ",option_e"
+
+  function toFiveOptionCsv(rows: Record<string, string>[], header = FIVE_HEADER): string {
+    const lines = [header]
+    for (const row of rows) {
+      lines.push(FIVE_COLUMNS.map((c) => csvField(row[c] ?? "")).join(","))
+    }
+    return lines.join("\n")
+  }
+
+  it("accepts a 17-column file with no option_e column at all", () => {
+    const result = parseBankCsv(toCsv([mcqRow()]))
+    expect(result.errors).toHaveLength(0)
+    expect(result.questions[0]?.optionE).toBeNull()
+  })
+
+  it("keeps optionE null when the column is present but blank", () => {
+    const result = parseBankCsv(toFiveOptionCsv([mcqRow({ option_e: "" })]))
+    expect(result.errors).toHaveLength(0)
+    expect(result.questions[0]?.optionE).toBeNull()
+  })
+
+  it("accepts five options with E as the correct answer", () => {
+    const result = parseBankCsv(
+      toFiveOptionCsv([mcqRow({ option_e: "7", correct: "E", topic: "XAT Arithmetic" })])
+    )
+    expect(result.errors).toHaveLength(0)
+    expect(result.questions[0]?.optionE).toBe("7")
+    expect(result.questions[0]?.correctOption).toBe("E")
+    expect(result.questions[0]?.topic).toBe("XAT Arithmetic")
+  })
+
+  it("rejects correct=E when option_e is blank", () => {
+    const result = parseBankCsv(toFiveOptionCsv([mcqRow({ correct: "E" })]))
+    expect(result.errors.some((e) => /option_e/i.test(e.message))).toBe(true)
+    expect(result.questions).toHaveLength(0)
+  })
+
+  it("rejects a sixth option letter", () => {
+    const result = parseBankCsv(toFiveOptionCsv([mcqRow({ option_e: "7", correct: "F" })]))
+    expect(result.errors.some((e) => /A-E/.test(e.message))).toBe(true)
+  })
+
+  it("rejects option_e on a TITA row", () => {
+    const result = parseBankCsv(toFiveOptionCsv([titaRow({ option_e: "7" })]))
+    expect(result.errors.some((e) => /TITA rows must leave options/i.test(e.message))).toBe(true)
+  })
+
+  it("rejects option_e on a passage row", () => {
+    const result = parseBankCsv(toFiveOptionCsv([passageRow({ option_e: "7" })]))
+    expect(result.errors.some((e) => /options\/answer blank/i.test(e.message))).toBe(true)
+  })
+
+  it("reports a duplicated option_e column", () => {
+    const result = parseBankCsv(toFiveOptionCsv([mcqRow()], FIVE_HEADER + ",option_e"))
+    expect(result.errors.some((e) => e.line === 0 && /duplicate/i.test(e.message))).toBe(true)
+  })
+})
+
+// The template is what an author copies to build an import file, so it has to parse clean itself.
+describe("fixtures/bank-template.csv", () => {
+  it("parses with no errors, including its five-option XAT example rows", () => {
+    const result = parseBankCsv(bankTemplateFixture)
+    expect(result.errors).toEqual([])
+    const fiveOption = result.questions.filter((question) => question.optionE !== null)
+    expect(fiveOption.map((question) => question.topic)).toEqual([
+      "XAT Arithmetic",
+      "XAT Verbal Ability",
+    ])
+    expect(fiveOption[0]?.correctOption).toBe("E")
+    expect(fiveOption[0]?.optionE).toBe("24 days")
   })
 })

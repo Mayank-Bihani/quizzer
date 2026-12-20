@@ -7,6 +7,10 @@ export type Role = 'student' | 'admin' | 'superadmin'
 export type Difficulty = 'easy' | 'medium' | 'hard'
 export type QuestionFormat = 'mcq' | 'tita'
 export type UnitKind = 'standalone' | 'rc' | 'lrdi'
+// MCQs carry 4 options (CAT) or 5 (XAT past-year QA/VA) — migrations/0007_five_option_mcq.sql.
+// 'E' is only ever valid against a question whose optionE is non-null; the import layer and the
+// unit-submission guard enforce that pairing, this union only admits the letter.
+export type OptionLetter = 'A' | 'B' | 'C' | 'D' | 'E'
 
 export type CurrentUser = {
   id: string
@@ -46,7 +50,8 @@ export type QuestionFull = {
   optionB: string | null
   optionC: string | null
   optionD: string | null
-  correctOption: 'A' | 'B' | 'C' | 'D' | null
+  optionE: string | null
+  correctOption: OptionLetter | null
   numericAnswer: number | null
   numericTolerance: number | null
   explanationMd: string
@@ -109,7 +114,8 @@ export type ServedQuestion = {
   format: QuestionFormat
   bodyMd: string
   imageUrl: string | null
-  options: [string, string, string, string] | null
+  // 4 options (CAT) or 5 (XAT past-year QA/VA); null for tita. The run UI letters by index.
+  options: [string, string, string, string] | [string, string, string, string, string] | null
 }
 
 // Safe shared KV payload. No participant timestamps or unpublished solutions.
@@ -131,7 +137,7 @@ export type ServedUnit = UnitContent & {
 }
 
 export type UnitAnswer =
-  | { position: number; status: 'answered'; format: 'mcq'; chosenOption: 'A' | 'B' | 'C' | 'D' }
+  | { position: number; status: 'answered'; format: 'mcq'; chosenOption: OptionLetter }
   | { position: number; status: 'answered'; format: 'tita'; numericValue: number }
   | { position: number; status: 'skipped' }
   | { position: number; status: 'unanswered' } // timeout submission only

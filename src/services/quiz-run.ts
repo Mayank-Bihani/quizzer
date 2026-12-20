@@ -2,7 +2,15 @@
 // discovery seams. Coordinates AUTH identity, one injected clock, the runtime repository,
 // BankContract.getByIds, the redacted cache, and pure grading/scoring/validation — QUIZZING.md §5.
 
-import type { BankContract, DueCloseQuiz, OpenResult, ServedUnit, UnitContent } from "../core/contracts"
+import type {
+  BankContract,
+  DueCloseQuiz,
+  OpenResult,
+  QuestionFull,
+  ServedQuestion,
+  ServedUnit,
+  UnitContent,
+} from "../core/contracts"
 import type {
   CurrentUnitResponse,
   JoinQuizResponse,
@@ -77,11 +85,23 @@ async function getUnitContent(deps: RunDeps, meta: RuntimeQuizMeta, unitPosition
       format: q.format,
       bodyMd: q.bodyMd,
       imageUrl: q.imageUrl,
-      options: q.format === "mcq" ? [q.optionA ?? "", q.optionB ?? "", q.optionC ?? "", q.optionD ?? ""] : null,
+      options: q.format === "mcq" ? mcqOptions(q) : null,
     })),
   }
   await putCachedUnitContent(deps.kv, meta.id, unitPosition, content)
   return content
+}
+
+// 4 options (CAT) or 5 (XAT past-year QA/VA). The run and review UIs letter the options by array
+// index, so a 4-option question must yield a 4-element array — never a blank 5th radio button.
+function mcqOptions(q: QuestionFull): NonNullable<ServedQuestion["options"]> {
+  const four = [q.optionA ?? "", q.optionB ?? "", q.optionC ?? "", q.optionD ?? ""] as [
+    string,
+    string,
+    string,
+    string,
+  ]
+  return q.optionE ? [...four, q.optionE] : four
 }
 
 function buildServedUnit(content: UnitContent, active: ParticipantUnitRow): ServedUnit {
@@ -325,9 +345,10 @@ export async function submit(deps: RunDeps, quizId: string, userId: string, unit
   const questions = await deps.bank.getByIds(unitDef.questionIds)
   if (questions.length !== unitDef.questionIds.length) throw new Error("quiz-run invariant: BANK content missing for a locked unit")
   const manifest: UnitManifestEntry[] = unitDef.questionPositions.map((position, i) => {
-    const format = questions[i]?.format
-    if (!format) throw new Error("quiz-run invariant: BANK content missing for a locked question")
-    return { position, format }
+    const question = questions[i]
+    if (!question) throw new Error("quiz-run invariant: BANK content missing for a locked question")
+    const optionCount = question.format === "mcq" ? mcqOptions(question).length : 0
+    return { position, format: question.format, optionCount }
   })
 
   const parsed = parseSubmitUnitRequest(rawBody, manifest)

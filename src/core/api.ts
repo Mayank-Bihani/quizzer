@@ -14,6 +14,7 @@ import type {
   Role,
   Difficulty,
   QuestionFormat,
+  OptionLetter,
   CurrentUser,
   DrawRequest,
   QuestionFull,
@@ -192,13 +193,14 @@ export type UpdateQuestionRequest = Partial<
     | 'optionB'
     | 'optionC'
     | 'optionD'
+    | 'optionE'
     | 'numericTolerance'
     | 'explanationMd'
     | 'source'
   >
 >
 // Deliberately excludes correctOption, numericAnswer, and the used-question identity — BANK.md §6:
-// those freeze forever once a question is used. optionA..D are type-permitted here (still
+// those freeze forever once a question is used. optionA..E are type-permitted here (still
 // editable before use, e.g. fixing a typo) but the handler must reject an edit to any of them
 // once `used_in_quiz_id IS NOT NULL`, the same freeze point as correctOption — a frozen correct
 // answer paired with edited option text is exactly the bug this closes (COUNCIL_FINDINGS.md #20).
@@ -451,7 +453,7 @@ export type LeaderboardResponse = {
 
 export type McqDistribution = {
   participantCount: number
-  optionCounts: Record<'A' | 'B' | 'C' | 'D', number>
+  optionCounts: Record<OptionLetter, number>
   notAnsweredCount: number
 }
 
@@ -469,6 +471,7 @@ export type QuestionReviewRow = {
     | 'optionB'
     | 'optionC'
     | 'optionD'
+    | 'optionE'
     | 'correctOption'
     | 'numericAnswer'
     | 'numericTolerance'

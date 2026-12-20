@@ -1,10 +1,15 @@
 // Pure request validation/canonicalization for the one final unit batch — QUIZZING.md §5.
 // Zero platform imports: hashing the canonical bytes is the caller's job (injected hasher).
 
-import type { QuestionFormat, UnitAnswer } from "./contracts"
+import type { OptionLetter, QuestionFormat, UnitAnswer } from "./contracts"
 import { MAX_SUBMISSION_ID_BYTES, MAX_UNIT_ANSWERS } from "./config"
 
-export type UnitManifestEntry = { position: number; format: QuestionFormat }
+// `optionCount` is the question's served option count — 4 (CAT) or 5 (XAT past-year QA/VA), and 0
+// for tita. It bounds which letters a submission may carry, so a client cannot answer 'E' on a
+// four-option question and skew that question's answer distribution.
+export type UnitManifestEntry = { position: number; format: QuestionFormat; optionCount: number }
+
+const OPTION_LETTERS: readonly OptionLetter[] = ["A", "B", "C", "D", "E"]
 
 // Wire-level close reason from SubmitUnitRequest (src/core/api.ts) — distinct from the persisted
 // UnitCloseReason ('completed'/'timed_out'); the service layer maps one to the other.
@@ -30,11 +35,12 @@ function keysMatch(obj: Record<string, unknown>, expected: string[]): boolean {
   return actual.length === sortedExpected.length && actual.every((k, i) => k === sortedExpected[i])
 }
 
-function parseAnswerEntry(raw: unknown, manifestByPosition: Map<number, QuestionFormat>): UnitAnswer | null {
+function parseAnswerEntry(raw: unknown, manifestByPosition: Map<number, UnitManifestEntry>): UnitAnswer | null {
   if (!isPlainObject(raw)) return null
   if (typeof raw.position !== "number" || !Number.isInteger(raw.position)) return null
-  const expectedFormat = manifestByPosition.get(raw.position)
-  if (expectedFormat === undefined) return null // foreign position, not in this unit
+  const expected = manifestByPosition.get(raw.position)
+  if (expected === undefined) return null // foreign position, not in this unit
+  const expectedFormat = expected.format
 
   if (raw.status === "skipped" || raw.status === "unanswered") {
     if (!keysMatch(raw, ["position", "status"])) return null // no response data allowed
@@ -45,8 +51,16 @@ function parseAnswerEntry(raw: unknown, manifestByPosition: Map<number, Question
     if (raw.format === "mcq") {
       if (expectedFormat !== "mcq") return null
       if (!keysMatch(raw, ["position", "status", "format", "chosenOption"])) return null
-      if (raw.chosenOption !== "A" && raw.chosenOption !== "B" && raw.chosenOption !== "C" && raw.chosenOption !== "D") return null
-      return { position: raw.position, status: "answered", format: "mcq", chosenOption: raw.chosenOption }
+      // Index comparison, not `slice(0, optionCount)`: a malformed manifest entry must fail
+      // closed rather than widen the accepted letters to all five.
+      const letterIndex = OPTION_LETTERS.indexOf(raw.chosenOption as OptionLetter)
+      if (letterIndex < 0 || !(letterIndex < expected.optionCount)) return null
+      return {
+        position: raw.position,
+        status: "answered",
+        format: "mcq",
+        chosenOption: raw.chosenOption as OptionLetter,
+      }
     }
     if (raw.format === "tita") {
       if (expectedFormat !== "tita") return null
@@ -73,7 +87,7 @@ export function parseSubmitUnitRequest(body: unknown, manifest: UnitManifestEntr
   if (!Array.isArray(body.answers)) return { ok: false }
   if (body.answers.length !== manifest.length || body.answers.length > MAX_UNIT_ANSWERS) return { ok: false }
 
-  const manifestByPosition = new Map(manifest.map((m) => [m.position, m.format]))
+  const manifestByPosition = new Map(manifest.map((m) => [m.position, m]))
   const seenPositions = new Set<number>()
   const answers: UnitAnswer[] = []
   for (const raw of body.answers) {

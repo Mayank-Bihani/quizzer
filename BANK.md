@@ -50,9 +50,15 @@ list of errors out. No network, no DB.
 type,topic,subtopic,difficulty,format,passage_ref,body,image,
 option_a,option_b,option_c,option_d,correct,
 numeric_answer,tolerance,explanation,source
+[option_e]
 ```
 
 - `format=mcq` → fill `option_a..d` + `correct` (A–D); leave numeric columns blank
+- `option_e` is the one **optional** column: present it to author a five-option MCQ (XAT past-year
+  QA/VA), where `correct` may then be `E`. Every column above it is required, so a file without an
+  `option_e` column is still valid and imports as four-option questions — the whole pre-existing
+  CAT bank is such a file. `correct=E` with a blank `option_e` is rejected
+  (migrations/0007_five_option_mcq.sql)
 - `format=tita` → leave options + `correct` blank; fill `numeric_answer` and `tolerance`
 - `format=passage` → a **passage row**: passage text in `body`, an id in `passage_ref`,
   options/answer blank. There is deliberately no title column — `passages.title` is nullable and a
@@ -63,6 +69,13 @@ numeric_answer,tolerance,explanation,source
 - `image` names a file in a companion ZIP → stored in R2
 - `subtopic` and `source` are optional. `source` is provenance such as `CAT 2018 Slot 1` or
   `Original/internal`; a blank value is valid.
+- `topic` is free text, and it is also the draw/filter axis: the admin bank list filters on it
+  (§5) and the quant auto-draw picker is built from the distinct topics in the bank. XAT past-year
+  questions are therefore authored with an **`XAT ` topic prefix** — `XAT Arithmetic`,
+  `XAT Verbal Ability` — so they stay identifiable in the bank list and selectable as their own
+  draw buckets while keeping the real topic readable. The consequence is deliberate: an `XAT
+  Arithmetic` question is *not* drawn by a plain `Arithmetic` topic filter, and a draw that leaves
+  `topics` empty (= no filter) still includes them.
 
 ### 3.1 Validation rules
 
@@ -70,16 +83,16 @@ Every rule reports **by line number** (BANK-7). A row can produce more than one 
 
 | Rule | Applies to |
 |---|---|
-| All required columns present | file |
+| All required columns present (`option_e` is the one optional column) | file |
 | `type` ∈ {verbal, quant, lr} | every row |
 | `difficulty` ∈ {easy, medium, hard} | question rows only — `passages` has no difficulty column (COUNCIL_FINDINGS.md #31) |
 | `format` ∈ {mcq, tita, passage} | every row |
 | `body` non-empty | every row |
 | `explanation` non-empty | every question row (BANK-5) |
 | `subtopic` and `source` may be blank | every row |
-| Exactly 4 non-empty options, `correct` ∈ A–D, numeric columns blank | `mcq` |
-| `numeric_answer` parses as a number, `tolerance` ≥ 0, options blank | `tita` |
-| `passage_ref` set and unique in the file, options/answer blank | `passage` |
+| `option_a..d` non-empty, `option_e` optional, `correct` ∈ A–E (E only with a non-blank `option_e`), numeric columns blank | `mcq` |
+| `numeric_answer` parses as a number, `tolerance` ≥ 0, options (incl. `option_e`) blank | `tita` |
+| `passage_ref` set and unique in the file, options (incl. `option_e`)/answer blank | `passage` |
 | A question's `passage_ref` resolves to a passage row **in the same file** | question rows |
 | Each RC/LRDI group has **4–8** questions (BANK-6), all matching the shared row’s section | groups |
 | `image` names a file present in the companion ZIP | rows with an image |
@@ -186,7 +199,7 @@ deployment doesn't have).
   files, which is fine — imports are additive.
 - **D1 batch limits** force chunking; see §3.3 for why that needs `import_id`.
 - **`used_in_quiz_id` is a one-way door.** Once stamped, a question never returns to the pool.
-  `correct_option`, `numeric_answer`, `option_a..d`, and `used_in_quiz_id` itself are frozen from
+  `correct_option`, `numeric_answer`, `option_a..e`, and `used_in_quiz_id` itself are frozen from
   that point on; `body_md`/`explanation_md` stay editable so a typo can still be fixed (resolved
   2026-09-04, §7). Options freeze alongside `correct_option` — not just at import — because a
   frozen correct answer paired with edited option text is a real bug a review screen could show

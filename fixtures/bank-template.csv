@@ -1,0 +1,16 @@
+type,topic,subtopic,difficulty,format,passage_ref,body,image,option_a,option_b,option_c,option_d,correct,numeric_answer,tolerance,explanation,source,option_e
+verbal,Reading Comprehension,,,passage,rc-example-1,"Paste the RC passage text here.",,,,,,,,,,,
+verbal,Reading Comprehension,Detail and Inference,medium,mcq,rc-example-1,"Question 1 about the passage above.",,Option A text,Option B text,Option C text,Option D text,A,,,"Explanation for question 1.",,
+verbal,Reading Comprehension,Detail and Inference,medium,mcq,rc-example-1,"Question 2 about the passage above.",,Option A text,Option B text,Option C text,Option D text,B,,,"Explanation for question 2.",,
+verbal,Reading Comprehension,Detail and Inference,medium,mcq,rc-example-1,"Question 3 about the passage above.",,Option A text,Option B text,Option C text,Option D text,C,,,"Explanation for question 3.",,
+verbal,Reading Comprehension,Detail and Inference,medium,mcq,rc-example-1,"Question 4 about the passage above.",,Option A text,Option B text,Option C text,Option D text,D,,,"Explanation for question 4.",,
+lr,Data Interpretation and Logical Reasoning,Sets,,passage,lr-example-1,"Paste the shared DI/LR set material here.",set-image.png,,,,,,,,,,
+lr,Data Interpretation and Logical Reasoning,Sets,medium,mcq,lr-example-1,"Question 1 about the set above.",,Option A text,Option B text,Option C text,Option D text,A,,,"Explanation for question 1.",,
+lr,Data Interpretation and Logical Reasoning,Sets,medium,tita,lr-example-1,"Question 2 about the set above (numeric answer).",,,,,,,42,0,"Explanation for question 2.",,
+lr,Data Interpretation and Logical Reasoning,Sets,medium,mcq,lr-example-1,"Question 3 about the set above.",,Option A text,Option B text,Option C text,Option D text,C,,,"Explanation for question 3.",,
+lr,Data Interpretation and Logical Reasoning,Sets,medium,mcq,lr-example-1,"Question 4 about the set above.",,Option A text,Option B text,Option C text,Option D text,D,,,"Explanation for question 4.",,
+quant,Arithmetic,Mixtures and Alligations,medium,mcq,,"Standalone quant MCQ question text.",,20,16,22,26,A,,,"Explanation for this question.",,
+quant,Algebra,Functions,easy,tita,,"Standalone quant TITA question text, e.g. with LaTeX $f(x)=x^2$.",,,,,,,54,0,"Explanation for this question.",,
+verbal,Verbal Ability,Para Summary,medium,mcq,,"Standalone verbal MCQ question text.",,Option A text,Option B text,Option C text,Option D text,A,,,"Explanation for this question.",,
+quant,XAT Arithmetic,Time and Work,medium,mcq,,"Five-option XAT QA question (XAT papers ship 5 options; leave option_e blank or drop the column for 4-option papers).",,12 days,15 days,18 days,20 days,E,,,"Explanation for this question.",XAT 2019 QA Q12,24 days
+verbal,XAT Verbal Ability,Para Summary,medium,mcq,,"Five-option XAT VA question.",,Summary A,Summary B,Summary C,Summary D,B,,,"Explanation for this question.",XAT 2019 VA Q7,Summary E

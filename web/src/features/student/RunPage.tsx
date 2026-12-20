@@ -6,6 +6,7 @@ import type {
   SubmitUnitRequest,
 } from "../../../../src/core/api";
 import type {
+  OptionLetter,
   ServedQuestion,
   ServedUnit,
 } from "../../../../src/core/contracts";
@@ -489,7 +490,7 @@ function Runner({
                     ? {
                         status: "answered",
                         format: "mcq",
-                        chosenOption: selection as "A" | "B" | "C" | "D",
+                        chosenOption: selection as OptionLetter,
                       }
                     : {
                         status: "answered",
